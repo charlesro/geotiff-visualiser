@@ -47,7 +47,7 @@ import { inRange, isBool, readSaved, usePersistentState } from './persist';
  * not the purity that came back.
  */
 /** Measured FWHM (m) a satellite carried before, by id: a blur saved at one of them is the old default, not a figure typed. */
-const SUPERSEDED_FWHM: Record<string, number[]> = { wv: [1.9], planet: [9.7] };
+const SUPERSEDED_FWHM: Record<string, number[]> = { wv: [1.9], planet: [9.7, 11.8] };
 
 export function useFieldGrid({ aoi, fieldRing }: {
   aoi: LngLatBounds | null;
@@ -137,7 +137,7 @@ export function useFieldGrid({ aoi, fieldRing }: {
   // were made exact (0.59 px for Sentinel-2, which is a FWHM of 13.9 m where the
   // note measured 14), or a figure the note has since measured again
   // (SUPERSEDED_FWHM: WorldView-2 native 1.9 -> 2.0 m and PlanetScope
-  // 9.7 -> 11.8 m, 2026-11-24), exact or to two decimals: left alone, it would
+  // 9.7 -> 11.8 m, 2026-11-24, then 11.66 m, 2026-12-01), exact or to two decimals: left alone, it would
   // keep the old blur and show it as one typed. Anything else restored, a
   // figure typed included, is left.
   useEffect(() => {

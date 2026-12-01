@@ -53,15 +53,16 @@ const server = http.createServer((req, res) => {
 await new Promise(r => server.listen(0, '127.0.0.1', r));
 const origin = `http://127.0.0.1:${server.address().port}`;
 
-// The field and the trial of the first example (scripts/docs-figures.mjs): 40 m plots, 4 species in 4 blocks, Sentinel-2.
-const E0 = 619203.7, N0 = 5600764.3, SIDE = 280;
+// The field and the trial of the Sentinel-2 example (scripts/docs-figures.mjs): 50 m plots since 2026-12-01 (40 m before
+// the CE95 of 12.5 m), 4 species in 4 blocks, on a field of the trial and 60 m all round.
+const E0 = 619203.7, N0 = 5600764.3, SIDE = 320;
 const toLL = proj4('+proj=utm +zone=31 +datum=WGS84 +units=m +no_defs', 'EPSG:4326');
 const [w, s] = toLL.forward([E0, N0]), [e, n] = toLL.forward([E0 + SIDE, N0 + SIDE]);
 const centre = toLL.forward([E0 + SIDE / 2, N0 + SIDE / 2]);
 const SEED = {
   aoi: [w, s, e, n], view: { center: [centre[1], centre[0]], zoom: 17 }, basemap: 'dark', panelW: 430,
   activeStep: 'sim', simFold: 'sat', pattern: 'block', rotation: 0, threshold: 90, sourceId: 's2-10',
-  blockDesign: { nSpecies: 4, nBlocks: 4, plotLength: 40, plotWidth: 40, plotAlley: 0, blockAlley: 0, blocksPerRow: 4, seed: 1 },
+  blockDesign: { nSpecies: 4, nBlocks: 4, plotLength: 50, plotWidth: 50, plotAlley: 0, blockAlley: 0, blocksPerRow: 4, seed: 1 },
   showSim: true, showPure: true, showField: false, showPsf: false, showSigmas: false, showSources: false,
   // Four pixels per plot, as the first example asks: Suggest a design and Plot size required both read it.
   wantPure: 4,

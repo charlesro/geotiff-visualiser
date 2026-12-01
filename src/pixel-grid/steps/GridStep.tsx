@@ -191,8 +191,9 @@ const ownBlur = ({ sigmaX, sigmaY, source }: StepProps['gridApi']): boolean =>
 
 /** The blur's width at half its peak, in metres, as the folds print it. */
 export function fwhmText({ psfFwhmXM, psfFwhmYM, psfAnisotropic }: StepProps['gridApi']): string {
-  // A tenth of a metre, except a whole number past 10 m: Sentinel-2's 14 stays 14, PlanetScope's 11.8 is not rounded to 12.
-  const one = (v: number) => (v >= 10 && Math.abs(v - Math.round(v)) < 0.05 ? String(Math.round(v)) : v.toFixed(1));
+  // To the centimetre, trailing zeros dropped: the note's own figures as it writes them (PlanetScope's 11.66, 2026-12-01),
+  // Sentinel-2's 14 as 14. It was a tenth, which showed 11.66 as 11.7.
+  const one = (v: number) => String(+v.toFixed(2));
   return psfAnisotropic ? `${one(psfFwhmXM)} × ${one(psfFwhmYM)}` : one(psfFwhmXM);
 }
 

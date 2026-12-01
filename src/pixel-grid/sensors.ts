@@ -200,22 +200,36 @@ const SRC_PLANET = { url: 'https://www.tandfonline.com/doi/full/10.1080/01431161
  */
 const rmseToCe90 = (rmse: number): number => Math.round(rmse * Math.sqrt(Math.LN10) * 10) / 10;
 const radiusToCe90 = (radius: number, share: number): number => Math.round(radius * Math.sqrt(Math.LN10 / -Math.log(1 - share)) * 10) / 10;
-/** Every figure below was read at the page linked, 2026-11-22. */
-const GEO_S2 = { ce90M: radiusToCe90(8, 0.955), says: 'better than 8 m for 95.5 % of products, since the 2021 refinement on the Global Reference Image',
-  label: 'ESA Data Quality Reports, quoted by CESBIO', url: 'https://www.cesbio.cnrs.fr/multitemp/a-first-peek-at-new-sentinel2-geometric-processing/' };
+/**
+ * Every figure below was read at the page linked, 2026-11-22; Sentinel-2,
+ * Pleiades and PlanetScope again on 2026-12-01, when they were set to the
+ * PHENET note's published accuracies ("every number should strictly be as in
+ * the artifact"): Sentinel-2's CE95 requirement of 12.5 m (was 8 m at 95.5 %,
+ * the refined performance), Pleiades' 6.5 m at nadir (was 8.5 m at 30 degrees),
+ * PlanetScope's 13.76 m measured by NASA (was Planet's own 10 m RMSE).
+ * A CE95 is carried over as the note carries it, sigma = CE95 / 2.4477, then
+ * to the centimetre as a CE90: 10.96 m, whose sigma_geo is the note's 5.11 m.
+ */
+const ce95ToCe90 = (ce95: number): number => Math.round((ce95 / 2.4477) * 2.146 * 100) / 100;
+const GEO_S2 = { ce90M: ce95ToCe90(12.5), says: 'CE95 under 12.5 m at Level 1C',
+  label: 'ESA, Sentinel-2 geometric validation', url: 'https://earth.esa.int/eogateway/documents/20142/2982981/1_VH_RODA_Sentinel_2_Geometric_Validation_Clerc.pdf/7ac1ac9f-af38-f9fc-2083-36835e6211f7' };
 const GEO_LS = { ce90M: rmseToCe90(12), says: 'Tier 1 scenes: 12 m RMSE or better',
   label: 'USGS, in the Earth Engine catalog', url: 'https://developers.google.com/earth-engine/datasets/catalog/LANDSAT_LC08_C02_T1' };
 const GEO_WV = { ce90M: 3.5, says: 'demonstrated under 3.5 m CE90 without ground control',
   label: 'DigitalGlobe data sheet', url: 'https://www.mass.gov/doc/digital-globe-worldview-2-data-sheet-0/download' };
 const GEO_AIRBUS = 'https://cnig.gouv.fr/IMG/documents_wordpress/2017/02/ADS_geopos_CNIG.pdf';
-const GEO_PLEIADES = { ce90M: 8.5, says: 'under 8.5 m CE90 at 30 degrees without ground control', label: 'Airbus DS (2016)', url: GEO_AIRBUS };
+const GEO_PLEIADES = { ce90M: 6.5, says: '6.5 m CE90 at nadir without ground control (Table B.1)', label: 'Airbus, Pléiades imagery user guide (2021)',
+  url: 'https://rymdstyrelsen.se/contentassets/de0a9d767f6644389feab11535c91530/airbus-pleiades-imagery-user-guide-15042021.pdf' };
 const GEO_SPOT = { ce90M: 15, says: 'under 15 m CE90 at 30 degrees without ground control', label: 'Airbus DS (2016)', url: GEO_AIRBUS };
-const GEO_PLANET = { ce90M: rmseToCe90(10), says: 'ortho products: less than 10 m RMSE',
+const GEO_PLANET = { ce90M: 13.76, says: 'SuperDove: 13.76 m CE90 worldwide, against WorldView',
+  label: 'NASA CSDA, SuperDove geometric assessment (2024)', url: 'https://www.earthdata.nasa.gov/s3fs-public/2024-05/NASA-PlanetSuperDoveGeometricAssessment-04092024%20Report.pdf' };
+/** SkySat is not in the note: Planet's own figure for its ortho products, as before. */
+const GEO_SKYSAT = { ce90M: rmseToCe90(10), says: 'ortho products: less than 10 m RMSE',
   label: 'Planet product specification (2018)', url: 'https://assets.planet.com/docs/Combined-Imagery-Product-Spec-Dec-2018.pdf' };
 
 /**
  * Fitted on the PHENET images themselves, NIR band: the FWHM the note's model
- * uses (14, 11.8, 5, 3, 2.0 and 1.1 m). No url: the note is not published, and
+ * uses (14, 11.66, 5, 3, 2.0 and 1.1 m). No url: the note is not published, and
  * inventing a link for a number this load-bearing would be worse than saying
  * plainly where it was measured.
  *
@@ -223,8 +237,10 @@ const GEO_PLANET = { ce90M: rmseToCe90(10), says: 'ortho products: less than 10 
  * the new note"): WorldView-2 native 1.9 -> 2.0 m and PlanetScope 9.7 -> 11.8 m.
  * Each is the FWHM fitted with the image allowed to move (1.67 and 11.4 m), with
  * the blur of the sharp reference it was fitted against added back in quadrature
- * (1.06 m for the WorldView-2 panchromatic band, 3.0 m for pansharpened Pleiades):
- * sqrt(1.67^2 + 1.06^2) = 2.0, sqrt(11.4^2 + 3.0^2) = 11.8.
+ * (1.06 m for the WorldView-2 panchromatic band, 3.0 m then 2.46 m for pansharpened Pleiades):
+ * sqrt(1.67^2 + 1.06^2) = 2.0, sqrt(11.4^2 + 3.0^2) = 11.8. On 2026-12-01 PlanetScope
+ * 11.8 -> 11.66 m, as the note now has it ("every number should strictly be as in the artifact"):
+ * its reference blur for pansharpened Pleiades is now 2.46 m, and sqrt(11.4^2 + 2.46^2) = 11.66.
  *
  * The note is not of one mind about Pleiades' native bands: its tables carry
  * 5 m, and its Appendix C, which fits each band on its own, gives 5.7 to
@@ -271,12 +287,12 @@ const SOURCES: Source[] = [
     note: 'Native multispectral. Measured FWHM 5 m.' },
   { id: 'pleiades-ps', short: 'Pléiades pan', provider: 'Pléiades · pansharpened', resLabel: '0.5 m', res: 0.5, kind: 'custom', group: TASK, psf: measured(3, 0.5), psfSrc: SRC_PHENET, psfMeasured: true, geo: GEO_PLEIADES,
     note: 'Pansharpened. Measured FWHM 3 m.' },
-  { id: 'skysat', short: 'SkySat pan', provider: 'SkySat · pansharpened', resLabel: '0.5 m', res: 0.5, kind: 'custom', group: TASK, psf: 0.62, psfSrc: eo('skysat'), psfAssumed: true, geo: GEO_PLANET,
+  { id: 'skysat', short: 'SkySat pan', provider: 'SkySat · pansharpened', resLabel: '0.5 m', res: 0.5, kind: 'custom', group: TASK, psf: 0.62, psfSrc: eo('skysat'), psfAssumed: true, geo: GEO_SKYSAT,
     note: 'Pansharpened ortho product. Blur from an assumed MTF.' },
   { id: 'spot', short: 'SPOT pan', provider: 'SPOT 6/7 · pansharpened', resLabel: '1.5 m', res: 1.5, kind: 'custom', group: TASK, psf: 0.60, psfSrc: eo('spot-6-7'), psfAssumed: true, geo: GEO_SPOT,
     note: 'Panchromatic and pansharpened products. Blur from an assumed MTF.' },
-  { id: 'planet', short: 'PlanetScope', provider: 'PlanetScope', resLabel: '3 m', res: 3, kind: 'custom', group: TASK, psf: measured(11.8, 3), psfSrc: SRC_PHENET, psfMeasured: true, geo: GEO_PLANET,
-    note: 'Measured FWHM 11.8 m.' },
+  { id: 'planet', short: 'PlanetScope', provider: 'PlanetScope', resLabel: '3 m', res: 3, kind: 'custom', group: TASK, psf: measured(11.66, 3), psfSrc: SRC_PHENET, psfMeasured: true, geo: GEO_PLANET,
+    note: 'Measured FWHM 11.66 m.' },
   { id: 'custom', short: 'Custom', provider: 'Custom', resLabel: '', res: 1, kind: 'custom', group: TASK, psf: 0.55,
     note: 'Any sensor: pick the pixel size and where the grid starts.' },
 ];

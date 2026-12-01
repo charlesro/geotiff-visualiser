@@ -13,7 +13,7 @@
  },
  "chart-scatter": {
   "w": 397,
-  "h": 303
+  "h": 327
  },
  "chart-variance": {
   "w": 397,
@@ -93,6 +93,6 @@
  },
  "table-compare": {
   "w": 397,
-  "h": 524
+  "h": 542
  }
 }

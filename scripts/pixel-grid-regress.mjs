@@ -4354,9 +4354,10 @@ console.log('\nH30. the ladder\'s rows are satellites');
   ok('each at its own pixel size and blur, both axes',
     rows.every(g => { const q = SOURCES.find(x => x.id === g.id); return g.res === q.res && g.sigmaX === q.psf && g.sigmaY === q.psf && g.name === q.short; }));
   // The measured blurs are the note's FWHM itself, not a sigma kept to two decimals (0.59 px was 13.9 m for Sentinel-2).
-  // The note's newer version (aligned 2026-11-24): WorldView-2 native 2.0 m (was 1.9), PlanetScope 11.8 m (was 9.7).
-  ok('the six measured blurs are the note\'s FWHM to the last digit: 14, 2.0, 1.1, 5, 3 and 11.8 m',
-    [['s2-10', 14], ['wv', 2.0], ['wv-ps', 1.1], ['pleiades', 5], ['pleiades-ps', 3], ['planet', 11.8]]
+  // The note's newer version (aligned 2026-11-24): WorldView-2 native 2.0 m (was 1.9), PlanetScope 11.8 m (was 9.7);
+  // its version of 2026-12-01: PlanetScope 11.66 m ("every number should strictly be as in the artifact").
+  ok('the six measured blurs are the note\'s FWHM to the last digit: 14, 2.0, 1.1, 5, 3 and 11.66 m',
+    [['s2-10', 14], ['wv', 2.0], ['wv-ps', 1.1], ['pleiades', 5], ['pleiades-ps', 3], ['planet', 11.66]]
       .every(([id, fwhm]) => { const q = SOURCES.find(x => x.id === id); return q.psfMeasured && Math.abs(q.psf * q.res * 2.3548 - fwhm) < 1e-12; }));
   // Nothing in the panel: the documentation page says what a pansharpened row flatters, and names each of them.
   {
@@ -4378,7 +4379,8 @@ console.log('\nH30. the ladder\'s rows are satellites');
       const c = cells(q.id);
       if (!c || c.length !== 7) return true;
       const fwhm = q.psf * 2.3548 * q.res;
-      return c[1] !== `${q.res} m` || c[2] !== `${three(fwhm)} m` || c[3] !== (fwhm / q.res).toFixed(2)
+      // A measured blur as the note writes it, to the centimetre (PlanetScope 11.66 m); one from an MTF to three figures.
+      return c[1] !== `${q.res} m` || c[2] !== `${q.psfMeasured ? +fwhm.toFixed(2) : three(fwhm)} m` || c[3] !== (fwhm / q.res).toFixed(2)
         || c[4] !== (q.psfMeasured ? 'measured' : q.psfAssumed ? 'assumed' : 'published MTF')
         || c[5] !== `${q.geo.ce90M} m`;
     }).map(q => q.id);
@@ -5657,9 +5659,10 @@ console.log('\nH40. the second look at those fixes (2026-11-22): what they left 
     ok('by default each satellite takes a third of the pixel its geolocation goes by', near(sourceCe90('s2-10', 10, dflt), 7.153, 1e-3)
       && sourceCe90('s2-20', 20, dflt) === sourceCe90('s2-10', 10, dflt) && near(sourceCe90('planet', 3, dflt), 2.146, 1e-3));
     ok('a figure typed is every satellite\'s', ['s2-10', 's2-60', 'planet', 'pleiades', 'custom'].every(id => sourceCe90(id, 5, typed) === 3));
-    ok('as delivered, each takes its own provider\'s figure', sourceCe90('pleiades', 2, asDelivered) === 8.5 && sourceCe90('wv', 1.6, asDelivered) === 3.5
-      && sourceCe90('spot', 1.5, asDelivered) === 15 && sourceCe90('planet', 3, asDelivered) === 15.2 && sourceCe90('s2-20', 20, asDelivered) === 6.9
-      && sourceCe90('ls-30', 30, asDelivered) === 18.2);
+    // The note's published accuracies since 2026-12-01: Pleiades 6.5 m, PlanetScope 13.76 m, Sentinel-2 a CE95 of 12.5 m (10.96 m as a CE90).
+    ok('as delivered, each takes its own provider\'s figure', sourceCe90('pleiades', 2, asDelivered) === 6.5 && sourceCe90('wv', 1.6, asDelivered) === 3.5
+      && sourceCe90('spot', 1.5, asDelivered) === 15 && sourceCe90('planet', 3, asDelivered) === 13.76 && sourceCe90('s2-20', 20, asDelivered) === 10.96
+      && sourceCe90('skysat', 0.5, asDelivered) === 15.2 && sourceCe90('ls-30', 30, asDelivered) === 18.2);
     // It kept the note's third of a pixel, which the page no longer offers: no figure is held against it until one is typed.
     ok('and a sensor of one\'s own, with no provider to state one, has none', sourceCe90('custom', 5, asDelivered) === 0 && sourceCe90('custom', 5, typed) === 3);
     const epsg = 32631, toLL = proj4(`+proj=utm +zone=31 +datum=WGS84 +units=m +no_defs`, 'EPSG:4326');
@@ -5669,7 +5672,7 @@ console.log('\nH40. the second look at those fixes (2026-11-22): what they left 
       importedAngle: 0, importedFileAngle: 0, importedBasePlan: undefined, geoAuto: true, geoManual: 0, geoProvider: true };
     const planet = ladderStep(ctx, 0, { id: 'planet', name: 'PlanetScope', res: 3, sigmaX: 1.37, sigmaY: 1.37 }, true);
     const pleiades = ladderStep(ctx, 0, { id: 'pleiades', name: 'Pléiades MS', res: 2, sigmaX: 1.06, sigmaY: 1.06 }, true);
-    ok('so each row of the table is held against its own', planet.ce90M === 15.2 && pleiades.ce90M === 8.5, `${planet.ce90M} m and ${pleiades.ce90M} m`);
+    ok('so each row of the table is held against its own', planet.ce90M === 13.76 && pleiades.ce90M === 6.5, `${planet.ce90M} m and ${pleiades.ce90M} m`);
   }
 
   // (5) One rule for an imported trial's landings, in the search and in the table.
@@ -5781,7 +5784,7 @@ console.log('\nH41. the note\'s model in the engine: a spot on the ground and no
     // The newer version's figures (2026-11-24): WorldView-2 and PlanetScope moved with their blur.
     const rows = { 'WorldView-2 pansharpened': [0.4, 1.1, [2.75, 2.5, 2.25, 9, 1180.4, 1]], 'WorldView-2': [1.6, 2.0, [8.25, 6.5, 5, 9.75, 59.8, 1]],
       'Pleiades pansharpened': [0.5, 3, [5.75, 5.5, 5.25, 10.75, 538.2, 1]], 'Pleiades': [2, 5, [12.75, 11, 9.75, 12.75, 19.7, 1]],
-      'PlanetScope': [3, 11.8, [24.5, 22.5, 21, 22, 0, 0]], 'Sentinel-2': [10, 14, [51.75, 42, 33, 25.25, 0, 0]] };
+      'PlanetScope': [3, 11.66, [24.25, 22.25, 20.75, 21.75, 0, 0]], 'Sentinel-2': [10, 14, [51.75, 42, 33, 25.25, 0, 0]] };
     const off = [];
     for (const [name, [gsd, fwhm, want]] of Object.entries(rows)) {
       const f = noteFigures({ gsd, sigmaPsf: fwhm / FWHM_PER_SIGMA, sigmaGeo: gsd / 3, threshold: 0.9, geoPerPixel: true }, 15);
@@ -5791,13 +5794,22 @@ console.log('\nH41. the note\'s model in the engine: a spot on the ground and no
     }
     ok('the minimum plot of each of the note\'s six sensors: central pixel, registered within half a pixel, any pixel, and on a common 2 m grid', off.length === 0, off.join(' ;; ') || '2.75 to 51.75 m, as the note prints them');
     // Its newer version also prints the central pixel and any pixel with its MEASURED geolocation error, in metres.
-    const measured = { 'WorldView-2': [1.6, 2.0, 1.0, 9, 6], 'Pleiades': [2, 5, 1.54, 14, 11], 'PlanetScope': [3, 11.8, 4.3, 29.5, 26.5], 'Sentinel-2': [10, 14, 1.4, 50, 30.75] };
+    // Its version of 2026-12-01: WorldView-2 1.16 m (was 1.0), Sentinel-2 1.53 m (was 1.4), PlanetScope's blur 11.66 m.
+    const measured = { 'WorldView-2': [1.6, 2.0, 1.16, 9.25, 6.5], 'Pleiades': [2, 5, 1.54, 14, 11], 'PlanetScope': [3, 11.66, 4.3, 29.25, 26.25], 'Sentinel-2': [10, 14, 1.53, 50, 30.75] };
     const offM = Object.entries(measured).filter(([, [gsd, fwhm, sg, c, a]]) => {
       const f = noteFigures({ gsd, sigmaPsf: fwhm / FWHM_PER_SIGMA, sigmaGeo: sg, threshold: 0.9 });
       return f.central !== c || f.anyPixel !== a;
     }).map(([n]) => n);
-    ok('and with its measured geolocation errors (1.0, 1.54, 4.3 and 1.4 m) the minimum plots it prints: 9, 14, 29.5 and 50 m, any pixel 6, 11, 26.5 and 30.75 m',
+    ok('and with its measured geolocation errors (1.16, 1.54, 4.3 and 1.53 m) the minimum plots it prints: 9.25, 14, 29.25 and 50 m, any pixel 6.5, 11, 26.25 and 30.75 m',
       offM.length === 0, offM.join(', '));
+    // And from the published accuracies, taken from the page's OWN list (2026-12-01): the designer's CE90 as delivered gives the
+    // minimum plots the note prints in that setting, 10.5 / 8, 17.25 / 15, 34.75 / 32.25 and 54.5 / 36.25 m.
+    const published = { wv: [10.5, 8], pleiades: [17.25, 15], planet: [34.75, 32.25], 's2-10': [54.5, 36.25] };
+    const offP = Object.entries(published).filter(([id, [c, a]]) => {
+      const q = SOURCES.find(x => x.id === id), f = noteFigures({ gsd: q.res, sigmaPsf: q.psf * q.res, sigmaGeo: q.geo.ce90M / CE90_TO_SIGMA, threshold: 0.9 });
+      return f.central !== c || f.anyPixel !== a;
+    }).map(([id]) => id);
+    ok('and the CE90 each satellite is delivered with gives the minimum plots the note prints from the published accuracies', offP.length === 0, offP.join(', '));
     const c = r => Math.hypot(r / FWHM_PER_SIGMA, 1 / 3);
     ok('its 204 placements, 108 of them within half a pixel, and its hard ceiling for a 15 m plot: 7.1 m, 6.2 m at 5 %, 5.6 m for a spot 1.4 pixels wide',
       placementCount() === 204 && placementCount(0.5) === 108 && near(hardCeilingGsd(15, c(1), 0.9), 7.13, 0.01) && near(hardCeilingGsd(15, c(1), 0.95), 6.21, 0.01) && near(hardCeilingGsd(15, c(1.4), 0.9), 5.65, 0.01));
@@ -6064,7 +6076,7 @@ console.log('\nH42. what the second look against the note found, and the choice 
   // (5) Loose ends of the same review.
   {
     // The note's tables from the page's own sensor list, not from figures typed again here.
-    const want = { 'wv-ps': 2.75, wv: 8.25, 'pleiades-ps': 5.75, pleiades: 12.75, planet: 24.5, 's2-10': 51.75 };
+    const want = { 'wv-ps': 2.75, wv: 8.25, 'pleiades-ps': 5.75, pleiades: 12.75, planet: 24.25, 's2-10': 51.75 };
     const got = Object.keys(want).map(id => { const q = SOURCES.find(x => x.id === id); return noteFigures({ gsd: q.res, sigmaPsf: q.psf * q.res, sigmaGeo: q.res / 3, threshold: 0.9 }).central; });
     ok('each measured sensor of the page\'s own list gives the note\'s minimum plot for its central pixel', String(got) === String(Object.values(want)), got.join(', '));
     const wv = SOURCES.find(x => x.id === 'wv-ps'), base = { gsd: wv.res, sigmaPsf: wv.psf * wv.res, threshold: 0.9 };

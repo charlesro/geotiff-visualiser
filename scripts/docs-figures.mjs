@@ -132,21 +132,24 @@ export async function docsParts(load) {
     return out;
   };
   /** One panel: the plot, its eight neighbours, the grid, and the pure pixels outlined. */
-  const panel = (X, Y, s, ox, oy, { pct = false, ce90 = 0, ring = null, thr = THR } = {}) => {
-    const px = x => X + (40 + x) * s, py = y => Y + (40 - y) * s, W = 80 * s;
+  const panel = (X, Y, s, ox, oy, { pct = false, ce90 = 0, ring = null, thr = THR, side = L } = {}) => {
+    // The view is twice the plot wide: the plot and half of each neighbour.
+    const half = side, px = x => X + (half + x) * s, py = y => Y + (half - y) * s, W = 2 * half * s;
     let g = `<svg x="${c(X)}" y="${c(Y)}" width="${c(W)}" height="${c(W)}" viewBox="${c(X)} ${c(Y)} ${c(W)} ${c(W)}">`;
     for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
       const fill = a === 0 && b === 0 ? CA : a === 0 || b === 0 ? CB : CC;
-      g += rect(px(a * L - L / 2), py(b * L + L / 2), L * s, L * s, `fill="${fill}" opacity="${a === 0 && b === 0 ? 0.6 : 0.28}"`);
+      g += rect(px(a * side - side / 2), py(b * side + side / 2), side * s, side * s, `fill="${fill}" opacity="${a === 0 && b === 0 ? 0.6 : 0.28}"`);
     }
-    for (let k = -5; k <= 5; k++) {
+    const lines = Math.ceil(half / GSD) + 1;
+    for (let k = -lines; k <= lines; k++) {
       const ex = ox + (k + 0.5) * GSD, ey = oy + (k + 0.5) * GSD;
-      g += line(px(ex), Y, px(ex), Y + W, 'grid') + line(X, py(ey), X + W, py(ey), 'grid');
+      if (Math.abs(ex) <= half) g += line(px(ex), Y, px(ex), Y + W, 'grid');
+      if (Math.abs(ey) <= half) g += line(X, py(ey), X + W, py(ey), 'grid');
     }
-    g += rect(px(-L / 2), py(L / 2), L * s, L * s, 'class="ink"');
-    const pix = pixelsOf(ox, oy, ce90, thr);
+    g += rect(px(-side / 2), py(side / 2), side * s, side * s, 'class="ink"');
+    const pix = pixelsOf(ox, oy, ce90, thr, side).filter(p => Math.abs(p.x) < half && Math.abs(p.y) < half);
     for (const p of pix) {
-      if (pct && Math.abs(p.x) < L / 2 && Math.abs(p.y) < L / 2) g += text(px(p.x), py(p.y) + 4, (p.share * 100).toFixed(1), p.pure ? 't-num' : 't-num faint', 'middle');
+      if (pct && Math.abs(p.x) < side / 2 && Math.abs(p.y) < side / 2) g += text(px(p.x), py(p.y) + 4, (p.share * 100).toFixed(1), p.pure ? 't-num' : 't-num faint', 'middle');
       if (p.pure) g += rect(px(p.x - GSD / 2) + 1.5, py(p.y + GSD / 2) + 1.5, GSD * s - 3, GSD * s - 3, `class="pure${ce90 > 0 && !p.held ? ' dash' : ''}"`);
     }
     if (ring) {
@@ -177,16 +180,29 @@ export async function docsParts(load) {
     need(best.pure === most && worst.pure === fewest && most > fewest, 'a grid centred on the plot keeps the most pure pixels and a grid on its edges the fewest');
     parts.position = figure(530, 280, 'The same plot with the pixel grid at two positions',
       text(130, 20, `Pixel centred on the plot: ${best.pure} pure`, 't-strong', 'middle') + text(400, 20, `Pixel edges on its edges: ${worst.pure} pure`, 't-strong', 'middle') + best.svg + worst.svg,
-      `The same 40 m plot and 10 m pixels at two grid positions: the best (${best.pure} pure pixels) and the worst (${worst.pure}) when there is no geolocation error. A fixed grid is counted at the first and a tasked grid at the second. With a geolocation error the order is reversed (see the figure under <a href="#hold">Pixels that hold</a>).`);
+      `The same 40 m plot and 10 m pixels at two grid positions: the best (${best.pure} pure pixels) and the worst (${worst.pure}) when there is no geolocation error. A fixed grid is counted at the first and a tasked grid at the second. With a geolocation error, the position that keeps the most pure pixels need not be the one where the most hold (see the figure under <a href="#hold">Pixels that hold</a>).`);
   }
 
   // ---- With the geolocation error: pure, and holding.
+  // The smallest plot, by the metre from 40 m, at which the grid position that keeps the most pure pixels is not the
+  // one where the most hold, of the two the figures before it use (a pixel centred on the plot, pixel edges on its
+  // edges). 40 m with a CE90 of 6.9 m; 46 m with the 12.5 m CE95 the satellites table takes since 2026-12-01.
+  let LH = L;
   {
-    const a = panel(10, 30, 3, 0, 0, { ce90: CE, ring: [0, 0] }), b = panel(280, 30, 3, GSD / 2, GSD / 2, { ce90: CE, ring: [GSD / 2, GSD / 2] });
-    need(a.pure > b.pure && a.held < b.held && b.held === b.pure, 'the position with the most pure pixels is not the one where the most hold');
+    const at = side => {
+      const c0 = panel(0, 0, 1, 0, 0, { ce90: CE, side }), c1 = panel(0, 0, 1, GSD / 2, GSD / 2, { ce90: CE, side });
+      return c0.pure >= c1.pure ? { mostPure: [0, 0], mostHeld: [GSD / 2, GSD / 2], p: c0, h: c1 } : { mostPure: [GSD / 2, GSD / 2], mostHeld: [0, 0], p: c1, h: c0 };
+    };
+    let q = at(LH);
+    while (!(q.p.pure > q.h.pure && q.p.held < q.h.held) && LH < 80) { LH += 1; q = at(LH); }
+    need(LH < 80 && q.p.pure > q.h.pure && q.p.held < q.h.held, 'at some plot size the position with the most pure pixels is not the one where the most hold');
+    const s = 120 / LH;
+    const a = panel(10, 30, s, q.mostPure[0], q.mostPure[1], { ce90: CE, ring: q.mostPure, side: LH });
+    const b = panel(280, 30, s, q.mostHeld[0], q.mostHeld[1], { ce90: CE, ring: q.mostHeld, side: LH });
+    const where = xy => (xy[0] === 0 ? 'a pixel centred on the plot' : 'pixel edges on its edges');
     parts.hold = figure(530, 280, 'Pure pixels and pixels that hold, at two positions of the grid',
-      text(130, 20, `${a.pure} pure, ${a.held} ${a.held === 1 ? 'holds' : 'hold'}`, 't-strong', 'middle') + text(400, 20, `${b.pure} pure, ${b.held} hold`, 't-strong', 'middle') + a.svg + b.svg,
-      `The same plot with Sentinel-2's CE90 as delivered, ${m(CE)} m. The circle shows where the image can land. Solid outline: holds. Dashed: pure only with the image exactly in place. Left: the position with the most pure pixels (${a.pure}, of which ${a.held} ${a.held === 1 ? 'holds' : 'hold'}). Right: the position where the most hold (${b.held} of ${b.pure}).`);
+      text(130, 20, `${a.pure} pure, ${a.held} ${a.held === 1 ? 'holds' : 'hold'}`, 't-strong', 'middle') + text(400, 20, `${b.pure} pure, ${b.held} ${b.held === 1 ? 'holds' : 'hold'}`, 't-strong', 'middle') + a.svg + b.svg,
+      `A ${m(LH)} m plot with Sentinel-2's CE90 as delivered, ${m(+CE.toFixed(2))} m. The circle shows where the image can land. Solid outline: holds. Dashed: pure only with the image exactly in place. Left, ${where(q.mostPure)}: the most pure pixels (${a.pure}, of which ${a.held} ${a.held === 1 ? 'holds' : 'hold'}). Right, ${where(q.mostHeld)}: fewer pure pixels, but more that hold (${b.held} of ${b.pure}).`);
   }
 
   // ---- The three sigmas, to scale.
@@ -199,7 +215,7 @@ export async function docsParts(load) {
     g += line(lx, 60, lx + 26, 60, 'ink') + text(lx + 34, 64, `σ<tspan class="sub" dy="3">PSF</tspan><tspan dy="-3"> = ${m(SIG)} m, the blur</tspan>`);
     g += line(lx, 90, lx + 26, 90, 'ink dash') + text(lx + 34, 94, `σ<tspan class="sub" dy="3">geo</tspan><tspan dy="-3"> = ${m(SIG_GEO)} m, the geolocation error</tspan>`);
     g += line(lx, 120, lx + 26, 120, 'accent w2') + text(lx + 34, 124, `σ<tspan class="sub" dy="3">eff</tspan><tspan dy="-3"> = ${m(SIG_EFF)} m, the two combined</tspan>`);
-    need(SIG_EFF / SIG < 1.25, "Sentinel-2's geolocation error adds less than a quarter to its blur");
+    need(SIG_EFF > SIG && SIG_EFF / SIG < 1.5, "Sentinel-2's geolocation error widens its blur, by less than half");
     parts.sigmas = figure(570, 270, 'The blur, the geolocation error and the effective blur as rings of one sigma',
       g, `Sentinel-2 on its 10 m pixels, to scale. Each ring is one σ from the pixel's centre. With the CE90 as delivered (${m(CE)} m), σ<sub>eff</sub> is ${Math.round((SIG_EFF / SIG - 1) * 100)} % wider than σ<sub>PSF</sub>.`);
   }
@@ -299,10 +315,13 @@ export async function docsParts(load) {
     need(side < sizes[2][1] && side % GSD === 0, 'a plot laid on the fixed grid is smaller than the size asked of a grid that falls anywhere, and a whole number of pixels');
     need(side >= best[2][1] && side - best[2][1] < GSD, 'the plot built is the card size for four pixels that hold, rounded up to whole pixels');
     const ha = (built.footprint[0] * built.footprint[1]) / 10000;
-    need(side === L, 'the plot built is the 40 m plot of the figures');
-    const atWorst = Math.min(...ce90Shifts(CE, 0).map(([dx, dy]) => ownShare(GSD / 2 + dx, GSD / 2 + dy, plot, SIG)));
-    const OFF = 0.5, offHeld = pixelsOf(GSD / 2 + OFF, GSD / 2, CE).filter(q => q.held).length;
-    need(atWorst >= THR && atWorst < THR + 0.01 && offHeld < built.held, 'a 40 m plot holds its four pixels with little to spare, and loses some of them half a metre off');
+    // Its weakest pixel that holds, at the worst landing of the image; and the staking error along one side that loses one.
+    const plotBuilt = { a: side, b: side };
+    const atWorst = Math.min(...ce90Shifts(CE, 0).map(([dx, dy]) => ownShare(GSD / 2 + dx, GSD / 2 + dy, plotBuilt, SIG)));
+    let OFF = 0;
+    while (OFF < GSD / 2 && pixelsOf(GSD / 2 + OFF, GSD / 2, CE, THR, side).filter(q => q.held).length >= built.held) OFF = +(OFF + 0.1).toFixed(1);
+    const offHeld = pixelsOf(GSD / 2 + OFF, GSD / 2, CE, THR, side).filter(q => q.held).length;
+    need(atWorst >= THR && atWorst < THR + 0.05 && OFF > 0 && OFF < GSD / 2 && offHeld < built.held, 'the plot built holds its pixels with little to spare, and loses some of them a metre or two off');
 
     // 4. The same trial, by every satellite; 5. turned; 6. with the images as delivered.
     const flat = world(d, built.footprint[0] + 120, 0), flatRows = rowsOf(flat, 0);
@@ -311,12 +330,21 @@ export async function docsParts(load) {
     // 6. A figure typed: the images registered to each other within a few metres, for every satellite alike.
     const TYPED = 2, typedRows = rowsOf(world(d, built.footprint[0] + 120, 0, { geoProvider: false, geoManual: TYPED }), 0);
     const s2 = rowOf(flatRows, 's2-10'), s2t = rowOf(turnedRows, 's2-10'), s2r = rowOf(typedRows, 's2-10'), pl = rowOf(flatRows, 'planet'), plr = rowOf(typedRows, 'planet');
-    need(s2.geoRobustPure === s2.pureCount && tally(s2).min === 4 && tally(s2).none === 0, 'every plot of the trial keeps four Sentinel-2 pixels, and all its pure pixels hold');
-    need(['s2-20', 's2-60', 'hls-30', 'ls-30'].every(id => rowOf(flatRows, id).pureCount === 0), 'the 20 m and coarser pixels keep nothing of a 40 m plot');
+    need(tally(s2).min === 4 && tally(s2).none === 0, 'every plot of the trial keeps four Sentinel-2 pixels that hold');
+    const allHold = s2.geoRobustPure === s2.pureCount;
+    // The coarser rows: which keep a pure pixel of the plot built, and which none.
+    const COARSE = [['s2-20', 'Its 20 m bands'], ['s2-60', 'its 60 m bands'], ['hls-30', 'Landsat'], ['ls-30', 'Landsat']];
+    const coarseSome = COARSE.filter(([id]) => rowOf(flatRows, id).pureCount > 0), coarseNone = COARSE.filter(([id]) => rowOf(flatRows, id).pureCount === 0);
+    need(coarseNone.some(([id]) => id === 's2-60') && coarseNone.some(([id]) => id === 'ls-30'), `the 60 m and 30 m pixels keep nothing of a ${side} m plot`);
+    const coarseSay = () => coarseSome.length === 0 ? 'Its 20 m and 60 m bands and Landsat have none.'
+      : `${coarseSome.map(([id, name]) => `${name} keep ${int(rowOf(flatRows, id).pureCount)} pure pixels (${pct(rowOf(flatRows, id).resolvingPct)})`).join('; ')}; ${[...new Set(coarseNone.map(([, n]) => n))].join(' and ').replace(/^i/, 'i')} have none.`;
     const finer = ['wv', 'pleiades', 'planet'].map(id => ({ id, st: rowOf(flatRows, id) }));
-    need(finer.every(q => q.st.resolvingPct > s2.resolvingPct) && pl.geoRobustPure === 0 && pl.pureCount > 0, 'the finer native satellites count more pure pixels, and PlanetScope as delivered holds none');
-    need(s2t.pureCount > s2.pureCount && s2t.geoRobustPure < s2.geoRobustPure && tally(s2t).min < tally(s2).min, 'turned, the trial keeps more pure pixels and fewer that hold');
-    need(plr.geoRobustPure > 0 && tally(plr).none === 0 && s2r.geoRobustPure >= s2.geoRobustPure, 'registered to 2 m, PlanetScope holds pixels in every plot and Sentinel-2 loses none');
+    need(finer.every(q => q.st.geoRobustPure < q.st.pureCount) && finer.some(q => q.st.resolvingPct > s2.resolvingPct) && pl.pureCount > 0, 'some finer native satellites count more pure pixels, and not all of their pure pixels hold');
+    const finerName = q => SOURCES.find(z => z.id === q.id).provider.replace(' · ', ' ');
+    const finerMore = finer.filter(q => q.st.resolvingPct > s2.resolvingPct), finerLess = finer.filter(q => !(q.st.resolvingPct > s2.resolvingPct));
+    const andList = xs => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
+    need(s2t.geoRobustPure < s2.geoRobustPure && tally(s2t).min < tally(s2).min, 'turned, the trial keeps fewer pixels that hold');
+    need(plr.geoRobustPure > pl.geoRobustPure && tally(plr).none === 0 && s2r.geoRobustPure >= s2.geoRobustPure, 'registered to 2 m, PlanetScope holds more pixels, in every plot, and Sentinel-2 loses none');
 
     /** The trial of a row, pixel by pixel: the plan the row was counted on, redone here and held against the row's own counts. */
     const drawn = (wd, rot, row) => {
@@ -389,17 +417,17 @@ export async function docsParts(load) {
       `<p>One pure pixel requires a plot of ${best[0][0].toFixed(1)} m, and ${best[2][0].toFixed(1)} m if the pixel is selected by its coordinates. Sentinel-2's grid is fixed and known, so these are the sizes of a plot at its best place on the grid. On a grid that can fall anywhere, the same pixel would need ${sizes[0][0].toFixed(1)} m.</p>`,
       `<h4>3. Building the trial</h4>`,
       `<p>In <b>Suggest a design</b>: ${ask.nSpecies} species, ${ask.nBlocks} repetitions, ${ask.pixels} pixels per plot, Sentinel-2, with <i>Pixels must hold within the CE90</i> ticked. Build gives plots of <b>${m(d.plotLength)} × ${m(d.plotWidth)} m</b> (${built.pitchPx[0]} × ${built.pitchPx[1]} pixels, no alleys) in one row of blocks, for a trial of ${m(built.footprint[0])} × ${m(built.footprint[1])} m (${ha.toFixed(2)} ha). Each plot keeps ${built.held} pixels that hold.</p>`,
-      `<p>The table's last column asks ${best[2][1].toFixed(1)} m for ${wanted[1]} pixels. Build rounds it up to whole pixels, so that every plot of the trial lies on the grid as the first one does, its edges on pixel edges (see the figure under <a href="#hold">Pixels that hold</a>).</p>`,
-      `<p>It is the smallest whole-pixel plot that keeps ${built.held} pixels that hold, with little margin: purity falls to ${(atWorst * 100).toFixed(1)} % at the worst shift of the image (threshold 90 %), and a staking error of ${OFF} m along one side leaves ${offHeld} of the ${built.held} pixels.</p>`,
+      `<p>The table's last column asks ${best[2][1].toFixed(1)} m for ${wanted[1]} pixels. Build rounds it up to whole pixels, so that every plot of the trial lies on the grid as the first one does (see the figure under <a href="#hold">Pixels that hold</a>).</p>`,
+      `<p>It is the smallest whole-pixel plot that keeps ${built.held} pixels that hold, with little margin: purity falls to ${(atWorst * 100).toFixed(1)} % at the worst shift of the image (threshold 90 %), and a staking error of ${m(OFF)} m along one side leaves ${offHeld} of the ${built.held} pixels.</p>`,
       `<h4>4. The same trial for every satellite</h4>`,
       tableOf(flatRows),
       `<p class="dim">pure, CE90: the share of the planted crop in pure pixels, and in pixels that hold within the CE90. ◦: counted over the central part of the trial.</p>`,
-      `<p>Sentinel-2's 10 m bands have ${int(s2.pureCount)} pure pixels (${pct(s2.resolvingPct)} of the planted crop, ${tally(s2).min} per plot), and all hold. Its 20 m and 60 m bands and Landsat have none. The finer sensors have more pure pixels, even at the worst grid position, but their CE90 as delivered is several pixels, so fewer hold (pure, then holding): ${finer.map(q => `${SOURCES.find(z => z.id === q.id).provider.replace(' · ', ' ')} ${pct(q.st.resolvingPct)}, ${pct(q.st.geoRobust)}`).join('; ')}.</p>`,
+      `<p>Sentinel-2's 10 m bands have ${int(s2.pureCount)} pure pixels (${pct(s2.resolvingPct)} of the planted crop)${allHold ? `, ${tally(s2).min} per plot, and all hold` : `, of which ${int(s2.geoRobustPure)} hold, ${tally(s2).min} per plot`}. ${coarseSay()} ${andList(finerMore.map(finerName))} ${finerMore.length === 1 ? 'has' : 'have'} more pure pixels, even at the worst grid position${finerLess.length ? `, ${andList(finerLess.map(finerName))} fewer` : ''}; their CE90 as delivered is several pixels, so fewer of them hold (pure, then holding): ${finer.map(q => `${finerName(q)} ${pct(q.st.resolvingPct)}, ${pct(q.st.geoRobust)}`).join('; ')}.</p>`,
       `<h4>5. Rotated by ${TURN}°</h4>`,
-      `<p>At ${TURN}° the plot edges cannot lie on pixel edges, and the trial is counted where it is. It has more pure Sentinel-2 pixels (${int(s2t.pureCount)} against ${int(s2.pureCount)}) but only ${int(s2t.geoRobustPure)} of them hold, with ${tally(s2t).min} in the worst plot against ${tally(s2).min}.</p>`,
+      `<p>At ${TURN}° the plot edges cannot lie on pixel edges, and the trial is counted where it is. It has ${s2t.pureCount > s2.pureCount ? 'more' : 'fewer'} pure Sentinel-2 pixels (${int(s2t.pureCount)} against ${int(s2.pureCount)}) and only ${int(s2t.geoRobustPure)} of them hold, with ${tally(s2t).min} in the worst plot against ${tally(s2).min}.</p>`,
       trialFig,
       `<h4>6. Registered images</h4>`,
-      `<p>With a typed CE90 of ${TYPED} m (images registered to each other), PlanetScope has ${int(plr.geoRobustPure)} pixels that hold, ${tally(plr).min} in its worst plot, instead of none. Sentinel-2 has ${int(s2r.geoRobustPure)}.</p>`,
+      `<p>With a typed CE90 of ${TYPED} m (images registered to each other), PlanetScope has ${int(plr.geoRobustPure)} pixels that hold, ${tally(plr).min} in its worst plot, instead of ${pl.geoRobustPure ? int(pl.geoRobustPure) : 'none'}. Sentinel-2 has ${int(s2r.geoRobustPure)}.</p>`,
     ].join('\n          ');
 
     // ================================================================
@@ -485,16 +513,27 @@ export async function docsParts(load) {
     // ---- The two examples that start from a field (2026-11-25), computed as Build computes them
     // (PixelGridApp.tsx buildSuggested): suggestBlockDesign on the field, held by the field's own
     // seat, on each satellite's own lattice, with its CE90 as delivered.
-    const { fieldSeat } = await load('src/pixel-grid/trial-seat.ts');
+    const { trialFitsField } = await load('src/pixel-grid/trial-seat.ts');
     const { latticePhase } = await load('src/pixel-grid/sensors.ts');
+    /**
+     * As Build asks (PixelGridApp.tsx buildSuggested): at 0, then, the field being a box, at 90 when 0 does not fit
+     * (its two directions, "Turn it along the field if it does not fit" ticked); the first that fits, else the one at 0.
+     * With a pixel to spare all round (trial-seat.ts trialFitsField).
+     */
     const suggestOn = (fieldUV, rung, reps) => {
       const ground = EX.exampleField(...fieldUV), [e0, n0, e1, n1] = sim.utmEnvelope(ground, epsg), F = { u: e1 - e0, v: n1 - n0 };
-      const fitsField = (u, v) => { const seat = fieldSeat(null, ground, epsg, u, v, 0); return seat ? seat.clearance > rung.res : u + 2 * rung.res <= F.u + 1e-6 && v + 2 * rung.res <= F.v + 1e-6; };
       const r = rung.res, [pE, pN] = latticePhase(rung.id, r, epsg);
       const steps = sim.stakeMesh([Math.floor((e0 - pE) / r) * r + pE, Math.floor((n0 - pN) / r) * r + pN, Math.ceil((e1 - pE) / r) * r + pE, Math.ceil((n1 - pN) / r) * r + pN], r)?.steps;
       const ce = ceOf(rung.id);
-      return suggestBlockDesign({ nSpecies: 4, nBlocks: reps, pixels: 4, res: r, sigmaX: rung.sigmaX, sigmaY: rung.sigmaY, threshold: THR, anyPosition: rung.anyPosition,
-        placeHeldM: ce, ce90M: ce, plotAlley: 0, blockAlley: 0, field: F, fitsField, stakeSteps: steps, seed: 1, rotationDeg: 0 });
+      let first = null;
+      for (const deg of [0, 90]) {
+        const fitsField = (u, v) => trialFitsField(null, ground, epsg, u, v, deg, r);
+        const b = suggestBlockDesign({ nSpecies: 4, nBlocks: reps, pixels: 4, res: r, sigmaX: rung.sigmaX, sigmaY: rung.sigmaY, threshold: THR, anyPosition: rung.anyPosition,
+          placeHeldM: ce, ce90M: ce, plotAlley: 0, blockAlley: 0, field: F, fitsField, stakeSteps: steps, seed: 1, rotationDeg: deg });
+        if (b && b.fits !== false) return b;
+        if (!first) first = b;
+      }
+      return first;
     };
     const fits = b => !!b && b.fits !== false;
     const size = b => `${m(Math.round(b.footprint[0]))} × ${m(Math.round(b.footprint[1]))} m`;
@@ -528,14 +567,14 @@ export async function docsParts(load) {
         && q.pattern === 'block' && q.simFold === 'suggest' && same(q.aoi, EX.exampleField(...RF)), 'the link of the repetitions example opens Suggest a design, set to find the most repetitions for Sentinel-2 in that field');
       const byReps = Array.from({ length: 21 }, (_, n) => (n ? suggestOn(RF, s2rung, n) : null));
       const most = [...Array(20).keys()].map(k => 20 - k).find(n => fits(byReps[n])) ?? 0, next = byReps[most + 1];
-      need(most >= 2 && most < 20 && next && !fits(next) && rowsOfBlocks(byReps[most]) === 1 && rowsOfBlocks(next) === 2, 'in a field of 300 x 200 m Sentinel-2 fits one row of blocks, and one more repetition needs a second row');
+      need(most >= 2 && most < 20 && next && !fits(next) && rowsOfBlocks(byReps[most]) === 1, `in a field of ${RF[0]} x ${RF[1]} m Sentinel-2 fits one row of blocks, and not one more repetition`);
       const shown = [most - 1, most, most + 1];
       const table = `<div class="scroll"><table class="narrow"><thead><tr><th>Repetitions</th><th class="n">rows of blocks</th><th class="n">smallest trial</th><th class="n">fits</th></tr></thead><tbody>${shown.map(n =>
         `<tr><td>${n}</td><td class="n">${rowsOfBlocks(byReps[n])}</td><td class="n">${size(byReps[n])}</td><td class="n">${fits(byReps[n]) ? 'yes' : 'no'}</td></tr>`).join('')}</tbody></table></div>`;
       const b = byReps[most];
       parts.exReps = [
         `<p>A field of ${RF[0]} × ${RF[1]} m, to be followed with Sentinel-2's 10 m bands: four varieties, every plot to keep 4 pixels that hold. How many repetitions fit? In <b>Suggest a design</b>, the satellite is Sentinel-2 · 10 m and <i>As many repetitions as fit the field</i> is ticked.</p>`,
-        `<p>Build tries 1, 2, 3 and more repetitions, up to 20, and keeps the most whose smallest trial fits: <b>${most}</b>, in one row of blocks, a trial of ${size(b)} with plots of ${m(b.design.plotLength)} × ${m(b.design.plotWidth)} m. ${most + 1} repetitions need a second row of blocks, ${size(next)}, taller than the field.</p>`,
+        `<p>Build tries 1, 2, 3 and more repetitions, up to 20, and keeps the most whose smallest trial fits: <b>${most}</b>, in one row of blocks, a trial of ${size(b)} with plots of ${m(b.design.plotLength)} × ${m(b.design.plotWidth)} m. ${most + 1} repetitions need a trial of ${size(next)}${rowsOfBlocks(next) > 1 ? `, in ${rowsOfBlocks(next)} rows of blocks` : ''}, larger than the field with a pixel to spare all round, whichever way it is turned.</p>`,
         table,
         `<p>The repetitions found are written in the Repetitions field. Typing another number there asks for that number again.</p>`,
       ].join('\n          ');
@@ -622,9 +661,10 @@ export async function docsParts(load) {
       g += text(px(ce) + 6, y + 14, `${m(ce)} m · ${inPx >= 10 ? Math.round(inPx) : +inPx.toFixed(1)} px`, 't-tick');
     });
     const inPixels = q => q.geo.ce90M / q.res, worst = sats.reduce((a, q) => (inPixels(q) > inPixels(a) ? q : a));
-    need(sats.filter(q => q.kind === 'catalog').every(q => inPixels(q) < 1) && sats.filter(q => q.kind !== 'catalog').every(q => inPixels(q) > 2), 'as delivered a fixed grid lands within a pixel and every tasked satellite more than two pixels away');
+    const fixedMax = Math.max(...sats.filter(q => q.kind === 'catalog').map(inPixels));
+    need(fixedMax < 1.5 && sats.filter(q => q.kind !== 'catalog').every(q => inPixels(q) > 2), 'as delivered a fixed grid lands within about a pixel and every tasked satellite more than two pixels away');
     parts.ce90bars = figure(560, top + sats.length * rowH + 8, 'The CE90 of each satellite as delivered, in metres and in its own pixels',
-      g, `CE90 as delivered, in metres and in pixels: under 1 pixel for Sentinel-2 and Landsat, over 2 pixels for every tasked satellite (${Math.round(inPixels(worst))} for ${nameOf(worst)}).`);
+      g, `CE90 as delivered, in metres and in pixels: ${fixedMax < 1 ? 'under 1 pixel' : `${+fixedMax.toFixed(1)} pixel or less`} for Sentinel-2 and Landsat, over 2 pixels for every tasked satellite (${Math.round(inPixels(worst))} for ${nameOf(worst)}).`);
   }
 
   // ---- How many pixels of a plot hold, as the CE90 grows.
@@ -661,9 +701,11 @@ export async function docsParts(load) {
       while (hi - lo > 0.005) { const mid = (lo + hi) / 2; if (best(side, mid) >= n) lo = mid; else hi = mid; }
       return Math.floor(lo * 100) / 100;
     };
-    need(at(40, 7) === 4 && last(40, 4) >= CE && last(40, 4) < 7.5 && last(50, 4) > last(40, 4) + 2, 'a 40 m plot holds four Sentinel-2 pixels up to a CE90 a little over 7 m, and a 50 m plot holds four well beyond');
+    // Which of the plots keeps 4 at Sentinel-2's CE90 as delivered: 40 m with 6.9 m, 50 m with the 12.5 m CE95 (2026-12-01).
+    need(last(50, 4) > last(40, 4) + 2 && (last(40, 4) >= CE || last(50, 4) >= CE), 'a 40 m plot holds four Sentinel-2 pixels up to some CE90, a 50 m plot well beyond, and one of them at the CE90 as delivered');
+    const enough = last(40, 4) >= CE ? 40 : 50;
     parts.holdcurve = figure(480, 248, 'The pixels of a plot that hold, against the CE90, for three plot sizes',
-      g, `Pixels of one plot that hold for Sentinel-2, at the best grid position, against the CE90. A 40 m plot keeps 4 up to ${m(last(40, 4))} m (Sentinel-2 as delivered: ${m(CE)} m) and ${best(40, last(40, 4) + 0.05)} beyond. A 50 m plot keeps 4 up to ${m(last(50, 4))} m.`);
+      g, `Pixels of one plot that hold for Sentinel-2, at the best grid position, against the CE90. A 40 m plot keeps 4 up to ${m(last(40, 4))} m and ${best(40, last(40, 4) + 0.05)} beyond. A 50 m plot keeps 4 up to ${m(last(50, 4))} m. At Sentinel-2's CE90 as delivered, ${m(+CE.toFixed(2))} m, it takes the ${enough} m plot to keep 4.`);
   }
 
   // ---- Every satellite: its pixel and its blur, in metres.
@@ -700,7 +742,8 @@ export async function docsParts(load) {
   // ---- Every position of the grid on one plot: what it keeps, pure and holding.
   {
     const n = 10, cell = 21, grids = [[], []];
-    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const pix = pixelsOf(i, j, CE); grids[0].push(pix.filter(q => q.pure).length); grids[1].push(pix.filter(q => q.held).length); }
+    // On the plot of the figure under Pixels that hold (LH): the one where the two counts part.
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const pix = pixelsOf(i, j, CE, THR, LH); grids[0].push(pix.filter(q => q.pure).length); grids[1].push(pix.filter(q => q.held).length); }
     const map = (X, vals, title) => {
       const max = Math.max(...vals), top = vals.indexOf(max);
       let g = text(X + (n * cell) / 2, 18, title, 't-strong', 'middle');
@@ -713,7 +756,7 @@ export async function docsParts(load) {
     need(a.top !== b.top && a.max > b.max, 'the position with the most pure pixels is not the one where the most hold');
     parts.offsets = figure(34 + 2 * n * cell + 70, 28 + n * cell + 38, 'Pure pixels and pixels that hold for every position of the grid on a plot',
       a.g + b.g + text(34 + n * cell + 28, 28 + n * cell + 32, 'shift of the grid east and north, m', '', 'middle'),
-      `The 40 m plot under Sentinel-2, for every shift of the grid in steps of 1 m east and north (0, 0: a pixel centred on the plot; 5, 5: pixel edges on its edges). Left: the pure pixels. Right: those that hold within the CE90. The outlined cell is the best shift of each panel.`);
+      `The ${m(LH)} m plot of the figure under <a href="#hold">Pixels that hold</a>, under Sentinel-2, for every shift of the grid in steps of 1 m east and north (0, 0: a pixel centred on the plot; 5, 5: pixel edges ${LH % (2 * GSD) === 0 ? 'on its edges' : 'half a pixel off its centre'}). Left: the pure pixels. Right: those that hold within the CE90. The outlined cell is the best shift of each panel.`);
   }
 
   // ---- A block trial, with the name of each of its dimensions.
@@ -774,8 +817,10 @@ export async function docsParts(load) {
   {
     const ids = ['planet', 's2-10', 'pleiades', 'wv'];
     const built = ids.map(id => { const q = SOURCES.find(z => z.id === id); return { q, b: suggestBlockDesign({ nSpecies: 4, nBlocks: 4, pixels: 4, res: q.res, sigmaX: q.psf, sigmaY: q.psf, threshold: THR, anyPosition: q.kind !== 'catalog', placeHeldM: ce90Of(id), ce90M: ce90Of(id), plotAlley: 0, blockAlley: 0, field: null }) }; });
-    need(built.every(q => q.b && q.b.held >= 4) && built.every((q, k) => !k || q.b.footprint[0] * q.b.footprint[1] < built[k - 1].b.footprint[0] * built[k - 1].b.footprint[1]), 'the trial asked for shrinks from PlanetScope as delivered to Sentinel-2, Pléiades and WorldView-2');
-    const s = 1, base = 16 + Math.max(...built.map(q => q.b.footprint[1])) * s, haOf = id => { const b = built[ids.indexOf(id)].b; return ((b.footprint[0] * b.footprint[1]) / 10000).toFixed(2); }; let X = 10, g = '';
+    // The largest first: the order follows the CE90s as delivered (PlanetScope ahead of Sentinel-2 until 2026-12-01).
+    built.sort((x, y) => y.b.footprint[0] * y.b.footprint[1] - x.b.footprint[0] * x.b.footprint[1]);
+    need(built.every(q => q.b && q.b.held >= 4) && built[built.length - 1].q.id === 'wv', 'every satellite has a trial for four pixels that hold, WorldView-2 the smallest');
+    const s = 1, base = 16 + Math.max(...built.map(q => q.b.footprint[1])) * s, haOf = id => { const b = built.find(x => x.q.id === id).b; return ((b.footprint[0] * b.footprint[1]) / 10000).toFixed(2); }; let X = 10, g = '';
     for (const { q, b } of built) {
       const w = b.footprint[0] * s, h = b.footprint[1] * s, d = b.design, perRow = d.blocksPerRow, rows = Math.ceil(d.nBlocks / perRow);
       const lw = Math.max(w, 96), bx = X + (lw - w) / 2;

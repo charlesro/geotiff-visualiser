@@ -38,7 +38,8 @@ export function exampleField(u: number, v: number): [number, number, number, num
 export const exampleBox = (side: number) => exampleField(side, side);
 /** The fields of the two examples that start from a field: the coarsest satellite for it, and the most repetitions in it. */
 export const FIT_FIELD: [number, number] = [250, 250];
-export const REPS_FIELD: [number, number] = [300, 200];
+// 340 x 240 m since 2026-12-01: with Sentinel-2's CE95 of 12.5 m its trial's plots are 50 m, and 300 x 200 m held none of them.
+export const REPS_FIELD: [number, number] = [340, 240];
 const viewOn = (e: number, n: number, zoom: number) => { const c = ll(e, n); return { center: [c[1], c[0]] as [number, number], zoom }; };
 const boxView = (side: number, zoom = 17) => viewOn(EXAMPLE_E0 + side / 2, EXAMPLE_N0 + side / 2, zoom);
 
@@ -99,12 +100,12 @@ export const DOC_EXAMPLES: DocExample[] = [
   { id: 'file', seed: { ...common(), pattern: 'imported', importedDesign: file, importedTurn: 0, importedShift: [0, 0], aoiPoly: hull, aoi: hullBox(), showField: true,
     activeStep: 'pca', compareAligned: true, view: viewOn(EXAMPLE_E0 + 100 + 65, EXAMPLE_N0 + 100 + 145, 17) } },
   // 2. A field, and no satellite: the coarsest satellite whose trial fits it.
-  { id: 'fit', seed: { ...common(), pattern: 'block', blockDesign: blocks(40), wantPure: 4, simFold: 'suggest', aoi: exampleField(...FIT_FIELD), aoiPoly: null, view: fieldView(FIT_FIELD),
+  { id: 'fit', seed: { ...common(), pattern: 'block', blockDesign: blocks(50), wantPure: 4, simFold: 'suggest', aoi: exampleField(...FIT_FIELD), aoiPoly: null, view: fieldView(FIT_FIELD),
     suggestAsk: asked({ sat: 'fit' }) } },
   // 3. A satellite, Sentinel-2: the trial built for 4 pixels that hold per plot.
-  { id: 'varieties', seed: { ...common(), pattern: 'block', blockDesign: blocks(40), wantPure: 4, simFold: 'sat', aoi: exampleBox(fieldOf(40)), aoiPoly: null, view: boxView(fieldOf(40)) } },
+  { id: 'varieties', seed: { ...common(), pattern: 'block', blockDesign: blocks(50), wantPure: 4, simFold: 'sat', aoi: exampleBox(fieldOf(50)), aoiPoly: null, view: boxView(fieldOf(50)) } },
   // 4. A satellite and a field: the most repetitions that fit.
-  { id: 'reps', seed: { ...common(), pattern: 'block', blockDesign: blocks(40), wantPure: 4, simFold: 'suggest', aoi: exampleField(...REPS_FIELD), aoiPoly: null, view: fieldView(REPS_FIELD),
+  { id: 'reps', seed: { ...common(), pattern: 'block', blockDesign: blocks(50), wantPure: 4, simFold: 'suggest', aoi: exampleField(...REPS_FIELD), aoiPoly: null, view: fieldView(REPS_FIELD),
     suggestAsk: asked({ sat: 's2-10', repsMax: true }) } },
 ];
 

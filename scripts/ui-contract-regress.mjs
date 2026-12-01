@@ -455,7 +455,7 @@ console.log('\nU6. a measured PSF reproduces the FWHM it was measured at');
   // sensors the two differ by a factor of two to four. Pinned so a later edit
   // cannot quietly put the flattering spec figures back.
   const MEASURED = [
-    ['s2-10', 10, 14.0], ['planet', 3, 11.8], ['wv', 1.6, 2.0],
+    ['s2-10', 10, 14.0], ['planet', 3, 11.66], ['wv', 1.6, 2.0],
     ['wv-ps', 0.4, 1.1], ['pleiades', 2, 5.0], ['pleiades-ps', 0.5, 3.0],
   ];
   // The FWHM itself is what the row carries, turned into a sigma by one rule: a
@@ -1820,12 +1820,12 @@ console.log('\nU-docs. the panel explains nothing, and a documentation page says
     // again is replaced once on load, as the old two-decimal figures were; a blur typed is left.
     {
       const grid = read('src/pixel-grid/use-grid.ts');
-      check('a saved blur at a superseded measured figure (WorldView-2 1.9 m, PlanetScope 9.7 m) becomes the new one, once',
-        /const SUPERSEDED_FWHM: Record<string, number\[\]> = \{ wv: \[1\.9\], planet: \[9\.7\] \};/.test(grid)
+      check('a saved blur at a superseded measured figure (WorldView-2 1.9 m, PlanetScope 9.7 and 11.8 m) becomes the new one, once',
+        /const SUPERSEDED_FWHM: Record<string, number\[\]> = \{ wv: \[1\.9\], planet: \[9\.7, 11\.8\] \};/.test(grid)
         && /if \(source\.psfMeasured && isOld\(sigmaX\) && isOld\(sigmaY\)\) \{ setSigmaX\(exact\); setSigmaY\(exact\); \}/.test(grid)
         && /const v = f \/ 2\.3548 \/ source\.res;/.test(grid) && /const measured = \(fwhmM: number, res: number\): number => fwhmM \/ FWHM_PER_SIGMA \/ res;/.test(read('src/pixel-grid/sensors.ts')));
-      check('the FWHM is written to a tenth of a metre, a whole number past 10 m excepted: 11.8 m is not shown as 12',
-        /const one = \(v: number\) => \(v >= 10 && Math\.abs\(v - Math\.round\(v\)\) < 0\.05 \? String\(Math\.round\(v\)\) : v\.toFixed\(1\)\);/.test(read('src/pixel-grid/steps/GridStep.tsx')));
+      check('the FWHM is written to the centimetre, trailing zeros dropped: the note\'s 11.66 m as 11.66, 14 m as 14',
+        /const one = \(v: number\) => String\(\+v\.toFixed\(2\)\);/.test(read('src/pixel-grid/steps/GridStep.tsx')));
     }
     // "for each example add a button open this example and it opens the example in the app with these exact
     // settings" (2026-11-23): a plain link, since the page has no script, to the designer on that example.
