@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Pixel Grid Designer: quick guide</title>
+    <!-- The short guide (2026-12-07: "make a version of the doc with much less
+         information about the hypothesis [...] just the features of the app,
+         how to use them, but not a lot of theory"). What each control does and
+         when to use it; how the numbers are computed stays on
+         pixel-grid-docs.html. A page of text and pictures of the panel, with
+         no script and nothing fetched from elsewhere. Its pictures are the
+         documentation's (docs-img, taken by scripts/docs-screenshots.mjs); the
+         interface suite holds their sizes against docs-img/shots.json. -->
+    <style>
+      :root { --bg: #0b0e12; --panel: #11151a; --line: #ffffff1a; --text: #dbe2ea; --dim: #94a3b8; --faint: #64748b; --head: #ffffff; --link: #38bdf8; }
+      * { box-sizing: border-box; }
+      html { scroll-padding-top: 16px; }
+      body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.6 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
+      a { color: var(--link); text-decoration: none; }
+      a:hover { text-decoration: underline; }
+      .wrap { display: grid; grid-template-columns: 230px minmax(0, 1fr); max-width: 1120px; margin: 0 auto; }
+      nav { position: sticky; top: 0; align-self: start; height: 100vh; overflow-y: auto; padding: 22px 16px 22px 20px; border-right: 1px solid var(--line); font-size: 14px; }
+      nav .home { display: block; margin-bottom: 14px; font-weight: 600; color: var(--head); }
+      nav a.item { display: block; padding: 2px 0; color: var(--dim); }
+      nav a.item:hover { color: var(--head); text-decoration: none; }
+      nav a.full { display: block; margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--line); }
+      a.back { position: fixed; right: 16px; bottom: 16px; z-index: 10; padding: 8px 14px; border: 1px solid #0ea5e999; border-radius: 999px; background: #0c1c27; color: var(--link); font-size: 14px; font-weight: 500; box-shadow: 0 4px 16px #000000a0; }
+      a.back:hover { background: #102a3a; text-decoration: none; }
+      a.example { display: inline-block; margin: 0 8px 0 0; padding: 2px 10px; border: 1px solid #0ea5e966; border-radius: 6px; background: #0ea5e91a; font-size: 14px; text-decoration: none; white-space: nowrap; }
+      main { padding: 28px 34px 80px; min-width: 0; }
+      h1 { margin: 0 0 6px; font-size: 26px; font-weight: 600; color: var(--head); }
+      .lead { margin: 0 0 20px; color: var(--dim); max-width: 70ch; }
+      section { padding-top: 14px; margin-bottom: 26px; border-top: 1px solid var(--line); }
+      h2 { margin: 8px 0 8px; font-size: 19px; font-weight: 600; color: var(--head); }
+      p, li { max-width: 74ch; }
+      p { margin: 0 0 10px; }
+      ul, ol { margin: 0 0 10px; padding-left: 22px; }
+      li { margin-bottom: 4px; }
+      b, strong { color: var(--head); font-weight: 600; }
+      .f { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13.5px; color: var(--head); white-space: nowrap; }
+      .box { margin: 0 0 20px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); max-width: 78ch; }
+      .box p:last-child { margin-bottom: 0; }
+      dl { margin: 0 0 10px; display: grid; grid-template-columns: minmax(150px, 210px) minmax(0, 1fr); gap: 5px 16px; max-width: 90ch; }
+      dt { color: var(--head); font-weight: 500; }
+      dd { margin: 0; }
+      ol.examples li { margin-bottom: 8px; }
+      figure.shot { margin: 12px 0 14px; max-width: min(100%, var(--w)); }
+      figure.shot img { display: block; max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 8px; }
+      figure.shot figcaption { margin-top: 6px; font-size: 13.5px; color: var(--dim); }
+      .shots { display: flex; flex-wrap: wrap; gap: 4px 22px; align-items: flex-start; }
+      .shots figure.shot { margin: 8px 0 10px; }
+      @media (max-width: 860px) {
+        .wrap { grid-template-columns: minmax(0, 1fr); }
+        nav { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--line); }
+        main { padding: 20px 16px 60px; }
+        dl { grid-template-columns: minmax(0, 1fr); gap: 0 0; }
+        dd { margin-bottom: 8px; }
+      }
+      @media print {
+        :root { --bg: #fff; --panel: #f6f7f9; --line: #d5d9df; --text: #111; --dim: #333; --faint: #555; --head: #000; --link: #0b5cab; }
+        nav, a.back { display: none; }
+        .wrap { display: block; }
+      }
+    </style>
+  </head>
+  <body>
+    <a class="back" href="./pixel-grid.html">← Back to the designer</a>
+    <div class="wrap">
+      <nav>
+        <a class="home" href="#top">Pixel Grid Designer</a>
+        <a class="item" href="#start">Quick start</a>
+        <a class="item" href="#map">The map</a>
+        <a class="item" href="#satellite">Satellite</a>
+        <a class="item" href="#design">Design</a>
+        <a class="item" href="#import">Import a trial</a>
+        <a class="item" href="#suggest">Suggest a design</a>
+        <a class="item" href="#plot-size">Plot size required</a>
+        <a class="item" href="#curves">Growth curves</a>
+        <a class="item" href="#purity-step">Pixel purity</a>
+        <a class="item" href="#examples">Examples</a>
+        <a class="full" href="./pixel-grid-docs.html">Full documentation</a>
+      </nav>
+
+      <main id="top">
+        <h1>Pixel Grid Designer: quick guide</h1>
+        <p class="lead">The designer shows which satellite pixels fall inside the plots of a field trial, and how large the plots must be for a given satellite. This guide covers what each part of the panel does. How the numbers are computed is in the <a href="./pixel-grid-docs.html">full documentation</a>.</p>
+
+        <div class="box">
+          <p><b>Pure pixel.</b> A pixel whose value comes almost entirely from one plot: 90 % by default, set by <span class="f">Purity</span>. Only pure pixels are counted.</p>
+          <p><b>Pixel that holds.</b> A pure pixel that stays pure for the same plot when the image lands slightly off its true position, as satellite images do. Count these when the pixels are picked once, by their coordinates, and used in every image.</p>
+        </div>
+
+        <section id="start">
+          <h2>Quick start</h2>
+          <ol>
+            <li><b>Draw the field.</b> In step 1, Experiment area, search for the place, then draw a box or trace the field on the map. <span class="f">★ Set as default field</span> keeps it for next time.</li>
+            <li><b>Choose the satellite.</b> In step 2, Simulate experiment, open Satellite and pick one.</li>
+            <li><b>Describe the trial.</b> Open Design and set the layout and the sizes. Or open Suggest a design, say how many pixels each plot needs, and click Build.</li>
+            <li><b>Check the plot size.</b> Plot size required gives the plot size the satellite needs, and what the current plots keep.</li>
+            <li><b>Read the result.</b> The map shows the pure pixels. Step 3, Pixel purity, shows them in a chart and compares every satellite on the same trial.</li>
+          </ol>
+          <p>Everything is saved in the browser and is there when the page is opened again. <span class="f">Reset</span>, in the header, asks for a second click, then clears every setting and goes back to the default field. The header's <span class="f">Docs</span> link opens this guide.</p>
+          <figure class="shot" style="--w: 1320px"><img src="./docs-img/app.svg" alt="The designer: a map with a trial on the left, the panel with its three steps on the right" width="1320" height="820" loading="lazy" decoding="async"><figcaption>The designer. The pictures in this guide have no background map.</figcaption></figure>
+          <figure class="shot" style="--w: 429px"><img src="./docs-img/step-area.svg" alt="Step 1, Experiment area" width="429" height="201" loading="lazy" decoding="async"><figcaption>Step 1, Experiment area.</figcaption></figure>
+        </section>
+
+        <section id="map">
+          <h2>The map</h2>
+          <p>The map shows the trial as the satellite sees it, each pixel coloured by what its signal is made of. The Layers button changes the background map and switches five layers.</p>
+          <dl>
+            <dt>Real field</dt><dd>The trial as sown, under the pixel grid, to see where the plots lie on the pixels.</dd>
+            <dt>In field only</dt><dd>Only the pixels that overlap the field.</dd>
+            <dt>σ PSF, geo, eff</dt><dd>Rings around one pixel: how far its blur reaches, how far the image can be off, and both together. Click a pixel to move them.</dd>
+            <dt>Signal of a pixel</dt><dd>Where one pixel's signal comes from, as dots, with the shares in a card. Click a pixel to move them.</dd>
+            <dt>Pure pixels</dt><dd>Outlines the pure pixels. A solid outline is a pixel that holds; a dashed one is pure only if the image lands exactly in place.</dd>
+          </dl>
+          <div class="shots">
+            <figure class="shot" style="--w: 240px"><img src="./docs-img/layers-menu.svg" alt="The Layers menu" width="240" height="201" loading="lazy" decoding="async"><figcaption>The Layers menu.</figcaption></figure>
+            <figure class="shot" style="--w: 560px"><img src="./docs-img/layer-pure.svg" alt="The map with the Pure pixels layer" width="560" height="400" loading="lazy" decoding="async"><figcaption>Pure pixels.</figcaption></figure>
+          </div>
+        </section>
+
+        <section id="satellite">
+          <h2>Satellite</h2>
+          <p>Pick the satellite in the list. Its pixel size, its blur and its position error (CE90, in metres) are filled in.</p>
+          <ul>
+            <li><b>Blur and CE90</b> can be changed. Type a smaller CE90 when the images will be registered to each other or to ground control points. <span class="f">As delivered</span> puts the satellite's own value back.</li>
+            <li><b>Custom</b> takes any pixel size.</li>
+            <li><b>Pansharpened rows</b> (WorldView-2, Pléiades) are sharper than the bands an index such as NDVI is computed on. To size a trial followed with an index, pick the native row of the same satellite.</li>
+            <li><b>Place the trial for</b> sets where the designer puts the trial on the pixel grid: for the most <i>pixels that hold</i>, when pixels are picked once and used in every image, or the most <i>pure pixels</i>, when each image is checked or registered before use.</li>
+          </ul>
+          <figure class="shot" style="--w: 397px"><img src="./docs-img/fold-satellite.svg" alt="The Satellite section" width="397" height="231" loading="lazy" decoding="async"><figcaption>The Satellite section.</figcaption></figure>
+        </section>
+
+        <section id="design">
+          <h2>Design</h2>
+          <p>Design sets the layout and its sizes.</p>
+          <dl>
+            <dt>Alternating rows or columns</dt><dd>Two crops in strips. Set the strip width and the bare soil between strips.</dd>
+            <dt>Checkerboard</dt><dd>Square cells of two crops. The strip width is the side of a cell.</dd>
+            <dt>Randomised blocks</dt><dd>2 to 8 species in 1 to 20 blocks. Set the plot length and width, the alleys, the blocks per row and a seed. The same seed always gives the same layout.</dd>
+            <dt>Imported trial</dt><dd>Plots read from a file (see <a href="#import">Import a trial</a>).</dd>
+            <dt>Angle</dt><dd>Turns the trial from the pixel rows, anticlockwise from east. 0 usually keeps the most pixels.</dd>
+            <dt>vs best</dt><dd>Compares the trial, in the satellites table of step 3, with the same trial at the angle that keeps the most pixels. Click a row to put the trial there.</dd>
+            <dt>Purity</dt><dd>How much of a pixel's signal must come from its plot for the pixel to count, 90 % by default. A higher value is stricter and leaves fewer pixels. It applies to the whole page.</dd>
+          </dl>
+          <div class="shots">
+            <figure class="shot" style="--w: 397px"><img src="./docs-img/fold-design.svg" alt="The Design section for randomised blocks" width="397" height="430" loading="lazy" decoding="async"><figcaption>Randomised blocks.</figcaption></figure>
+            <figure class="shot" style="--w: 397px"><img src="./docs-img/fold-design-rows.svg" alt="The Design section for alternating rows" width="397" height="244" loading="lazy" decoding="async"><figcaption>Alternating rows.</figcaption></figure>
+          </div>
+        </section>
+
+        <section id="import">
+          <h2>Import a trial</h2>
+          <p>Choose Imported trial as the layout, then drop the plot file on the panel or click to choose it. The file is read in the browser and is not sent anywhere.</p>
+          <dl>
+            <dt>Files</dt><dd>A zipped shapefile, the parts of a shapefile selected together (.shp, .dbf, .prj), GeoJSON, KML or KMZ. Polygons only, up to 50 MB and 5000 plots.</dd>
+            <dt>Coordinate system</dt><dd>Read from the file. If it cannot be read, export the layer in WGS84 (EPSG:4326).</dd>
+            <dt>Variety column</dt><dd>Click the column that names the variety. Each value becomes a species, and plots with the same value are its repetitions.</dd>
+            <dt>The area</dt><dd>The trial's outline replaces the field drawn. <span class="f">Remove</span> brings the field back.</dd>
+            <dt>Angle</dt><dd>Starts at the file's angle. <span class="f">as in file</span> goes back to it.</dd>
+            <dt>vs best</dt><dd>Finds, for each satellite, the angle and position that keep the most pixels. Click a row's best values to move the trial there.</dd>
+          </dl>
+          <div class="shots">
+            <figure class="shot" style="--w: 397px"><img src="./docs-img/fold-import.svg" alt="The Design section with a trial read from a file" width="397" height="744" loading="lazy" decoding="async"><figcaption>An imported trial.</figcaption></figure>
+            <figure class="shot" style="--w: 650px"><img src="./docs-img/map-import.svg" alt="The imported trial on the map" width="650" height="560" loading="lazy" decoding="async"><figcaption>The imported trial on the map.</figcaption></figure>
+          </div>
+        </section>
+
+        <section id="suggest">
+          <h2>Suggest a design</h2>
+          <p>Say what the trial needs and click Build: the designer builds the smallest trial that keeps that many pixels in every plot, and makes its satellite the active one.</p>
+          <dl>
+            <dt>Randomised blocks</dt><dd>Species, Repetitions, Pixels per plot, and the alleys (none unless typed).</dd>
+            <dt>Rows or columns</dt><dd>Pixels per strip, over the strip's whole length.</dd>
+            <dt>Checkerboard</dt><dd>Pixels per cell.</dd>
+            <dt>Satellite</dt><dd>The satellite to build for. <span class="f">Coarsest that fits the field</span> picks the satellite with the largest pixels whose trial still fits the field drawn.</dd>
+            <dt>Purity</dt><dd>The same setting as in Design.</dd>
+            <dt>Angle</dt><dd>0 lines the plots up with the pixel rows and gives the smallest trial.</dd>
+            <dt>Pixels must hold within the CE90</dt><dd>Ticked, only pixels that hold are counted. Unticked, all pure pixels.</dd>
+            <dt>As many repetitions as fit the field</dt><dd>Build finds the most repetitions, up to 20, whose trial fits the field, and writes it in Repetitions.</dd>
+            <dt>Turn it along the field if it does not fit</dt><dd>Ticked, a trial that does not fit at the angle typed is tried along the field's own directions.</dd>
+          </dl>
+          <p>With no field drawn, Build draws one around the trial. A field you drew is never changed: when the trial does not fit it, nothing is built and the result gives the size it would need.</p>
+          <figure class="shot" style="--w: 397px"><img src="./docs-img/fold-suggest.svg" alt="Suggest a design, after Build" width="397" height="453" loading="lazy" decoding="async"><figcaption>Suggest a design after Build.</figcaption></figure>
+        </section>
+
+        <section id="plot-size">
+          <h2>Plot size required</h2>
+          <p>How large the plots must be for the active satellite, and how many pixels the current plots keep.</p>
+          <dl>
+            <dt>Size rows</dt><dd>The plot size for 1, 4 and 9 pixels, and an editable row for any number. Click a size to give it to the design.</dd>
+            <dt>Shift corrected</dt><dd>For images registered before use. The smallest plots.</dd>
+            <dt>Average image</dt><dd>For values averaged over many images.</dd>
+            <dt>9 images in 10</dt><dd>For pixels picked by their coordinates and used in every image. The largest plots.</dd>
+            <dt>Most in this field</dt><dd>The largest plots for which the trial still fits the field. <span class="f">Use these</span> gives them to the design; <span class="f">Undo</span> puts the old ones back.</dd>
+            <dt>Now</dt><dd>The pure pixels kept by the weakest plot of the current trial.</dd>
+          </dl>
+          <figure class="shot" style="--w: 397px"><img src="./docs-img/fold-plot-size.svg" alt="The Plot size required card" width="397" height="396" loading="lazy" decoding="async"><figcaption>Plot size required.</figcaption></figure>
+        </section>
+
+        <section id="curves">
+          <h2>Growth curves</h2>
+          <p>Each species has an NDVI curve over the season, used by the chart of step 3. Pick a crop from the list, or edit its curve. Under Noise, <span class="f">mag</span> sets how noisy the series are, and <span class="f">α</span> and <span class="f">β</span> when in the season the noise is largest.</p>
+          <figure class="shot" style="--w: 397px"><img src="./docs-img/fold-curves.svg" alt="The Growth curves section, with the noise" width="397" height="443" loading="lazy" decoding="async"><figcaption>Growth curves and noise.</figcaption></figure>
+        </section>
+
+        <section id="purity-step">
+          <h2>Pixel purity</h2>
+          <p>Step 3 shows the trial's pixels in a chart, each dot a pixel placed by its NDVI series over the season. Pure pixels gather by species; mixed ones fall between the groups.</p>
+          <dl>
+            <dt>Scatter</dt><dd>Lasso pixels on the chart to see them on the map.</dd>
+            <dt>Variance, Loadings</dt><dd>How much each axis carries, and which dates of the season weigh in it.</dd>
+            <dt>Purity</dt><dd>The pure pixels of each species, the bare-soil pixels and the mixed ones.</dd>
+            <dt>Across satellites</dt><dd>The current trial for every satellite. Click a row to switch to that satellite; hover it for its counts. <span class="f">pure</span> is the share of pure pixels (green from 70 %, amber from 40 %), <span class="f">CE90</span> the share of pixels that hold. Charts shows one small chart per satellite.</dd>
+          </dl>
+          <div class="shots">
+            <figure class="shot" style="--w: 397px"><img src="./docs-img/chart-scatter.svg" alt="The chart, Scatter tab" width="397" height="327" loading="lazy" decoding="async"><figcaption>Scatter.</figcaption></figure>
+            <figure class="shot" style="--w: 397px"><img src="./docs-img/table.svg" alt="The table Across satellites" width="397" height="491" loading="lazy" decoding="async"><figcaption>Across satellites.</figcaption></figure>
+          </div>
+        </section>
+
+        <section id="examples">
+          <h2>Examples</h2>
+          <p>Each link opens the designer on an example's settings in a new tab, without changing yours. The full documentation works through them step by step.</p>
+          <ol class="examples">
+            <li><a class="example" href="./pixel-grid.html?example=file" target="_blank" rel="noopener noreferrer">Open</a> <b>An existing trial.</b> A trial imported from a file, compared with its best placement for every satellite.</li>
+            <li><a class="example" href="./pixel-grid.html?example=fit" target="_blank" rel="noopener noreferrer">Open</a> <b>A field: which satellite?</b> Coarsest that fits the field picks the satellite.</li>
+            <li><a class="example" href="./pixel-grid.html?example=varieties" target="_blank" rel="noopener noreferrer">Open</a> <b>A satellite: which trial?</b> A block trial sized and built for Sentinel-2.</li>
+            <li><a class="example" href="./pixel-grid.html?example=reps" target="_blank" rel="noopener noreferrer">Open</a> <b>A field and a satellite: how many repetitions?</b> As many repetitions as fit the field.</li>
+          </ol>
+        </section>
+      </main>
+    </div>
+  </body>
+</html>

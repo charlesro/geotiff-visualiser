@@ -1883,6 +1883,27 @@ console.log('\nU-docs. the panel explains nothing, and a documentation page says
       check(`every picture the page names is in the folder, at the size the page gives it${lost.length ? `: not ${lost.join(', ')}` : ''}`, lost.length === 0);
     }
     check('the pictures are taken in English, whatever the computer that takes them', /locale: 'en-US'/.test(read('scripts/docs-screenshots.mjs')));
+    // "make a version of the doc with much less information about the hypothesis [...] just the features of
+    // the app, how to use them, but not a lot of theory" (2026-12-07): a short guide beside the documentation.
+    {
+      const guide = read('pixel-grid-guide.html');
+      const gids = [...guide.matchAll(/ id="([^"]+)"/g)].map(m => m[1]);
+      const sizes = JSON.parse(read('docs-img/shots.json'));
+      const imgs = [...guide.matchAll(/<img src="\.\/docs-img\/([a-z-]+)\.svg"[^>]* width="(\d+)" height="(\d+)"/g)];
+      const prose = guide.replace(/<style[\s\S]*?<\/style>/g, '').replace(/<!--[\s\S]*?-->/g, '');
+      check('a quick guide with no script, published with the designer, linking back to it and to the full documentation',
+        !/<script/.test(guide) && !/\son[a-z]+=/.test(guide) && !/<link /.test(guide) && /<title>Pixel Grid Designer: quick guide<\/title>/.test(guide)
+        && (vite.match(/pixelGridGuide: path\.resolve\(__dirname, 'pixel-grid-guide\.html'\)/g) || []).length === 2
+        && /href="\.\/pixel-grid\.html"/.test(guide) && /href="\.\/pixel-grid-docs\.html"/.test(guide)
+        && new Set(gids).size === gids.length && [...guide.matchAll(/href="#([^"]+)"/g)].every(m => gids.includes(m[1])));
+      check('it shows the panel: a picture in every section but the examples, the documentation\'s own at their sizes',
+        [...guide.matchAll(/<section id="([^"]+)">([\s\S]*?)<\/section>/g)].every(m => m[1] === 'examples' || /<figure class="shot"/.test(m[2]))
+        && imgs.length >= 14 && imgs.length === (guide.match(/<img /g) || []).length
+        && imgs.every(m => sizes[m[1]] && sizes[m[1]].w === +m[2] && sizes[m[1]].h === +m[3] && fs.existsSync(path.resolve(ROOT, 'docs-img', `${m[1]}.svg`))));
+      check('and no theory: no formula, no source, no drawing of the model, no em dash; the four examples linked',
+        !/<sub>|<figure class="fig"|class="ref"|√|2\.146|FWHM|\u2014/.test(prose)
+        && ['file', 'fit', 'varieties', 'reps'].every(id => guide.includes(`href="./pixel-grid.html?example=${id}"`)));
+    }
     check('the pictures are taken by a script of the project, from the designer as it is built',
       /execFileSync\('npx', \['vite', 'build'/.test(read('scripts/docs-screenshots.mjs')) && /ctx\.route\(u => !u\.href\.startsWith\(origin\), r => r\.abort\(\)\)/.test(read('scripts/docs-screenshots.mjs'))
       && !/\/Users\//.test(read('scripts/docs-screenshots.mjs')) && !/\/Users\//.test(read('scripts/docs-figures.mjs')));
@@ -1898,9 +1919,10 @@ console.log('\nU-docs. the panel explains nothing, and a documentation page says
   }
   check('the header links to it, in a tab of its own, by a path relative to the page',
     /<a href=\{DOCS_PAGE\} target="_blank" rel="noopener noreferrer"[^>]*>\s*Docs\s*<\/a>/.test(shell.replace(/\s+className="[^"]*"/g, ''))
-    && /export const DOCS_PAGE = '\.\/pixel-grid-docs\.html';/.test(read('src/pixel-grid/docs.ts')));
+    // The quick guide since 2026-12-07, the full documentation one link further.
+    && /export const DOCS_PAGE = '\.\/pixel-grid-guide\.html';/.test(read('src/pixel-grid/docs.ts')));
   // One link, and it is the header's.
-  const linked = PANEL.filter(([, src]) => /<a\s/.test(src) || /DOCS_PAGE|pixel-grid-docs/.test(src)).map(([f]) => f);
+  const linked = PANEL.filter(([, src]) => /<a\s/.test(src) || /DOCS_PAGE|pixel-grid-docs|pixel-grid-guide/.test(src)).map(([f]) => f);
   check(`and that is the only link of the panel${linked.length ? `: also in ${linked.join(', ')}` : ''}`,
     linked.length === 0 && (shell.match(/DOCS_PAGE/g) || []).length === 2);
   const explaining = PANEL.filter(([, src]) => /\bExplain\b|InfoDot|DocChip|\bhint=|\btip=/.test(src)).map(([f]) => f);

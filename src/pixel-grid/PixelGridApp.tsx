@@ -1043,8 +1043,8 @@ export default function PixelGridApp() {
           <div className="flex items-center justify-between gap-2">
             <h1 className="text-[15px] font-semibold text-white">Pixel Grid Designer</h1>
             <div className="flex shrink-0 items-center gap-1.5">
-            {/* What every figure of the page means, on a page of its own: the one link to it, and the panel explains nothing. */}
-            <a href={DOCS_PAGE} target="_blank" rel="noopener noreferrer" title="What the page computes, and what every figure means"
+            {/* How to use the page, on a page of its own (the quick guide, the full documentation one link further): the one link, and the panel explains nothing. */}
+            <a href={DOCS_PAGE} target="_blank" rel="noopener noreferrer" title="How to use the designer"
               className="rounded-md border border-white/10 px-2 py-1 text-[14px] text-slate-400 transition-colors hover:border-white/25 hover:text-slate-200">
               Docs
             </a>
