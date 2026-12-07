@@ -1345,7 +1345,7 @@ console.log('\nU-angle. a trial can be built at an angle');
   check('a trial that does not fit the field at the angle asked is tried along the field\'s own two directions',
     /const fieldDeg = aoi \? fieldAngle\(fieldRing, aoi, epsg\) : null;/.test(shell)
     && /\[askedAngle, \.\.\.\[fieldDeg, fieldDeg <= 0 \? fieldDeg \+ 90 : fieldDeg - 90\]\.filter\(d => Math\.abs\(d - askedAngle\) > 1e-6\)\]/.test(shell)
-    && /for \(const deg of angles\) \{\s*const w = withSat\(g, deg\);/.test(shell) && /export function fieldAngle\(fieldRing: Poly \| null, aoi: LngLatBounds \| null, epsg: number\): number \| null/.test(read('src/pixel-grid/trial-seat.ts'))
+    && /for \(const \[k, deg\] of angles\.entries\(\)\) \{\s*const w = withSat\(g, deg\);/.test(shell) && /export function fieldAngle\(fieldRing: Poly \| null, aoi: LngLatBounds \| null, epsg: number\): number \| null/.test(read('src/pixel-grid/trial-seat.ts'))
     && /\{o\.alongField && ' along the field'\}/.test(panel));
   // "i cant force an angle in the suggest design" (2026-11-25): turning along the field is a choice, on by default.
   check('turning along the field can be refused: the angle typed, or nothing',
@@ -1364,6 +1364,12 @@ console.log('\nU-angle. a trial can be built at an angle');
     && /own = ask\(null, steps, turned \? countOnOwn : undefined\);/.test(shell)
     && /const alongPixels = Math\.abs\(deg % 90\) < 1e-9, sideways = alongPixels && Math\.abs\(deg % 180\) > 1e-9;/.test(search)
     && /if \(!alongPixels\) return suggestTurned\(ask, nSpecies, nBlocks, pixels, deg\);/.test(search));
+  // "it looks like it could fit more repetitions by rotating the trial no ?" (2026-12-07): at 0.4 m the
+  // table's 20,000 pixels refused every turned trial worth trying along the field.
+  check('the build counts a turned trial past the table\'s bound, and tries along the field only what the field holds',
+    /\}, angle, sat, \{ maxCells: SUGGEST_MAX_CELLS \}\);/.test(shell)
+    && /w\.turned \? w\.countOn\(aoi!, fieldRing\) : undefined, n, k > 0\)/.test(shell)
+    && /counted\.set\(key, within && !\(ask\.fitOnly && holds\(perRow, pu, pv\) === false\) \? countAt\(design\(perRow, pu, pv\)\) : null\);/.test(search));
   check('with the box unticked it holds against no geolocation error, as along the rows',
     /geoAuto: false, geoManual: suggestAsk\.hold \? gridApi\.geoManual : 0, geoProvider: suggestAsk\.hold && !gridApi\.geoTyped,/.test(shell));
   check('the area made for a turned trial holds the trial\'s own box',

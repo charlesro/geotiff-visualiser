@@ -5067,6 +5067,40 @@ console.log('\nH35. a block trial built at an angle to the pixel rows');
     ok('on an oblique field a trial turned along it fits, and the table counts what was asked in every plot',
       onKite.fits === true && row.plotsRobust.min >= 16 && row.plotsRobust.min === onKite.held, `min ${row.plotsRobust.min} within the CE90`);
   }
+  // "it looks like it could fit more repetitions by rotating the trial no ?" (2026-12-07). WorldView-2
+  // pansharpened, 3 species, 10 pixels a plot within its CE90 (3.5 m): turned, the trial is larger
+  // than the 20,000 pixels the table counts plot by plot from 6 repetitions, and the page never tried
+  // it along the field. The build counts it up to SUGGEST_MAX_CELLS.
+  {
+    const { SUGGEST_MAX_CELLS } = await import(path.join(BUILD, 'src/pixel-grid/ladder-step.mjs'));
+    const { trialFitsField, fieldAngle } = await import(path.join(BUILD, 'src/pixel-grid/trial-seat.mjs'));
+    const t13 = (13 * Math.PI) / 180, cs = Math.cos(t13), sn = Math.sin(t13);
+    const ring = lngLat([[0, 0], [160, 0], [160, 56], [0, 56]].map(([u, v]) => [u * cs - v * sn, u * sn + v * cs])), aoi = aoiOf(ring);
+    const wv = { id: 'wv-ps', name: 'WV-2 pan', res: 0.4, sigmaX: 1.1 / 2.3548 / 0.4, sigmaY: 1.1 / 2.3548 / 0.4 };
+    const ctx = (d, deg) => ({ aoi, fieldRing: ring, epsg, threshold: 90, blockDesign: d, importedAngle: 0, importedFileAngle: 0, importedBasePlan: undefined,
+      geoAuto: false, geoManual: 0, geoProvider: true, placeFor: 'held', pageGeo: { auto: false, manualM: 0, provider: true }, layout: { pattern: 'block', width: 2, spacing: 0, rotationDeg: deg } });
+    const { utmEnvelope } = await import(path.join(BUILD, 'src/pixel-grid/simulate.mjs'));
+    const [e0, n0, e1, n1] = utmEnvelope(aoi, epsg), box = { u: e1 - e0, v: n1 - n0 };
+    let calls = 0;
+    const want = (n, deg, fitOnly) => suggestBlockDesign({ nSpecies: 3, nBlocks: n, pixels: 10, res: 0.4, sigmaX: wv.sigmaX, sigmaY: wv.sigmaY, threshold: 0.9, placeHeldM: 3.5, ce90M: 3.5,
+      plotAlley: 0, blockAlley: 0, field: box, fitsField: (u, v) => trialFitsField(ring, aoi, epsg, u, v, deg, 0.4), seed: 1, rotationDeg: deg, fitOnly,
+      countAt: deg % 90 ? d => { calls++; return blockPlotCounts(ctx(d, deg), deg, wv, { maxCells: SUGGEST_MAX_CELLS }); } : undefined });
+    const fd = fieldAngle(ring, aoi, epsg);
+    const along0 = want(14, 0), turned = want(14, fd, true), plain = want(14, fd, false);
+    const check = turned && blockPlotCounts(ctx(turned.design, fd), fd, wv, { maxCells: Infinity });
+    ok('a trial that fits a field only turned along it is counted at 0.4 m, and keeps the pixels asked for in every plot',
+      fd === 13 && along0.fits === false && turned?.fits === true && blockPlotCounts(ctx(turned.design, fd), fd, wv) === null && check.held >= 10 && check.held === turned.held,
+      `14 repetitions: ${along0.footprint.join(' x ')} m at 0°, ${turned?.footprint.join(' x ')} m turned ${fd}°, weakest plot ${check?.held} pixels within the CE90`);
+    ok('the try along the field answers what it answers without it when the trial fits', JSON.stringify(turned) === JSON.stringify(plain));
+    calls = 0;
+    const none = want(20, fd, true), noneCalls = calls;
+    calls = 0;
+    const tooMany = suggestBlockDesign({ nSpecies: 8, nBlocks: 20, pixels: 10, res: 0.4, sigmaX: wv.sigmaX, sigmaY: wv.sigmaY, threshold: 0.9, placeHeldM: 3.5, ce90M: 3.5,
+      plotAlley: 0, blockAlley: 0, field: box, fitsField: (u, v) => trialFitsField(ring, aoi, epsg, u, v, fd, 0.4), seed: 1, rotationDeg: fd, fitOnly: true,
+      countAt: d => { calls++; return blockPlotCounts(ctx(d, fd), fd, wv, { maxCells: SUGGEST_MAX_CELLS }); } });
+    ok('a try along the field that the field cannot hold counts nothing and answers nothing',
+      tooMany === null && calls === 0, `8 species x 20 repetitions: ${calls} counts; 3 x 20 at ${fd}°: ${none ? `${none.footprint.join(' x ')} m` : 'none'} in ${noneCalls} counts`);
+  }
 }
 
 console.log('\nH36. strips built from the pixels wanted in them');

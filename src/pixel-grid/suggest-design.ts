@@ -108,6 +108,13 @@ export interface SuggestRequest {
    * Null for a trial the table does not count plot by plot.
    */
   countAt?: (design: BlockDesign) => { pure: number; held: number | null } | null;
+  /**
+   * Only a turned trial that fits the field is wanted (the page's tries along
+   * the field, after the angle asked): a size whose trial does not fit is not
+   * counted, and nothing is answered when none fits. Without it a turned trial
+   * too large for the field is still sized, so that the page can say how large.
+   */
+  fitOnly?: boolean;
 }
 
 /** A trial that meets the request. */
@@ -510,10 +517,20 @@ function suggestTurned(ask: SuggestRequest, nSpecies: number, nBlocks: number, p
   const lowV = half(Math.floor(plotAlley / res / TURNED_STEP + 1e-9) * TURNED_STEP + TURNED_STEP);
   const cap = Math.floor(MAX_PLOT_M / res);
   const start = Math.max(lowU, lowV, half(Math.floor(Math.sqrt(along.pu * along.pv) / TURNED_STEP) * TURNED_STEP));
+  /** Whether the trial of that arrangement and plot holds on the field; null with no field given. */
+  const holds = (perRow: number, pu: number, pv: number) => {
+    const plan = buildBlockPlan(design(perRow, pu, pv), { centerU: 0, centerV: 0 });
+    return fitsGiven(ask, plan.totalU, plan.totalV, deg);
+  };
   const counted = new Map<string, { pure: number; held: number | null } | null>();
   const count = (perRow: number, pu: number, pv: number) => {
     const key = `${perRow}|${pu}|${pv}`;
-    if (!counted.has(key)) counted.set(key, pu >= lowU && pv >= lowV && pu <= cap && pv <= cap ? countAt(design(perRow, pu, pv)) : null);
+    if (!counted.has(key)) {
+      const within = pu >= lowU && pv >= lowV && pu <= cap && pv <= cap;
+      // A trial the field cannot hold is not counted when only one it holds is wanted: the count is the
+      // expensive part, and a plot cut by the field's outline keeps nothing to count anyway.
+      counted.set(key, within && !(ask.fitOnly && holds(perRow, pu, pv) === false) ? countAt(design(perRow, pu, pv)) : null);
+    }
     return counted.get(key)!;
   };
   const enough = (perRow: number, pu: number, pv: number) => { const c = count(perRow, pu, pv); return !!c && (c.held ?? c.pure) >= pixels; };
@@ -543,6 +560,9 @@ function suggestTurned(ask: SuggestRequest, nSpecies: number, nBlocks: number, p
   for (const other of rowsOf(nBlocks)) {
     if (plot) break;
     if (other === perRow) continue;
+    // One the field cannot hold at the size the search starts from holds it at no larger size either: not
+    // searched, each size of a search being a count of the whole trial.
+    if (holds(other, start, start) === false) continue;
     const found = search(other);
     if (found) { perRow = other; plot = found; }
   }

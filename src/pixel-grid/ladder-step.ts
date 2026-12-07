@@ -55,6 +55,19 @@ import type { SweepStep } from './PcaSweep';
 const LADDER_MAX_CELLS = 20_000;
 
 /**
+ * The most pixels the design suggestion counts a turned trial on, plot by plot
+ * (blockPlotCounts' `maxCells`). Not the table's cap: a build is one click, not
+ * a row redrawn while the reader types, and the table's 20,000 refused a
+ * turned trial of 3 species from 6 repetitions of 10-pixel plots at 0.4 m, so
+ * a trial that only fits a field turned along it was never tried there
+ * (2026-12-07, WorldView-2 pansharpened, a field 56 m by 160 m turned 13
+ * degrees: 13 repetitions at 0 degrees, 17 along the field). Measured that day
+ * with the CE90 held (3.5 m, eight landings): 64,000 pixels counted in 60 ms,
+ * 313,000 in 183 ms, so a count at this cap is about a quarter of a second.
+ */
+export const SUGGEST_MAX_CELLS = 400_000;
+
+/**
  * Plants slide to the phase that leaves the most pure pixels (strip edges on
  * pixel edges; a block trial is snapped by buildBlockPlan instead).
  *
@@ -483,7 +496,8 @@ export function ladderStep(ctx: LadderContext, rotationDeg: number, rung: Rung, 
  * The plot-by-plot figures of a block trial's row and nothing else: the fewest
  * pure pixels a plot keeps as `rung` sees the trial on this field at this
  * angle, and the fewest that hold within the CE90 in force (null with none).
- * Null for a trial the table does not count plot by plot (too many pixels).
+ * Null for a trial the table does not count plot by plot (too many pixels;
+ * `maxCells` raises that bound for the design suggestion, SUGGEST_MAX_CELLS).
  *
  * They are ladderStep's own `plots.min` and `plotsRobust.min`, to the pixel
  * (suite section H35): the same placement, the same box, the same field mask,
@@ -505,7 +519,7 @@ export interface BlockCounts {
   /** The plots' centres in the grid's metres, and where the lattice has a pixel corner (pixel edges at edge + k res). */
   centres?: [number, number][]; edge?: [number, number];
 }
-export function blockPlotCounts(ctx: LadderContext, rotationDeg: number, rung: Rung, more?: { mean?: boolean; centres?: boolean }): BlockCounts | null {
+export function blockPlotCounts(ctx: LadderContext, rotationDeg: number, rung: Rung, more?: { mean?: boolean; centres?: boolean; maxCells?: number }): BlockCounts | null {
   const { aoi, epsg, layout, threshold, fieldRing, blockDesign } = ctx;
   if (layout.pattern !== 'block') return null;
   const r = rung.res;
@@ -521,7 +535,7 @@ export function blockPlotCounts(ctx: LadderContext, rotationDeg: number, rung: R
   const lay: SimLayout = { ...layout, rotationDeg, block: plan };
   const [e0, n0, e1, n1] = trialExtent(plan, base, rotationDeg, r, sensor, field);
   const nx = Math.round((e1 - e0) / r);
-  if (nx * Math.round((n1 - n0) / r) > LADDER_MAX_CELLS) return null;
+  if (nx * Math.round((n1 - n0) / r) > (more?.maxCells ?? LADDER_MAX_CELLS)) return null;
   const box = { res: r, utmBounds: [e0, n0, e1, n1] } as unknown as S2Grid;
   // A pixel that does not overlap the field is not one of the row's: it counts for no plot, in every reading.
   const toUtm = fieldRing ? proj4('EPSG:4326', crsToProj4Def(`EPSG:${epsg}`)) : null;

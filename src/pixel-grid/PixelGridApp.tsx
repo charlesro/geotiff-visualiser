@@ -11,7 +11,7 @@ import { aoiUtmOrigin, utmEpsg, utmZoneForLng, type LngLatBounds } from './s2-gr
 import { buildBlockPlan, stakeMesh, utmEnvelope, type BlockDesign } from './simulate';
 import { fieldAngle, fieldSeat, trialFitsField } from './trial-seat';
 import { SOURCES, ladderRungs, latticePhase, type Rung } from './sensors';
-import { blockPlotCounts, ladderStep } from './ladder-step';
+import { SUGGEST_MAX_CELLS, blockPlotCounts, ladderStep } from './ladder-step';
 import { suggestBlockDesign, suggestChecker, suggestStrips, type CheckerSuggestion, type StripSuggestion } from './suggest-design';
 import { PER_STRIP_DEFAULT, SUGGEST_FIT, type SuggestAsk, type SuggestOutcome } from './steps/SuggestDesign';
 import { SHOW_GRID_STEP, type MostUndo, type PlotsSetting, type SimSection } from './steps/props';
@@ -597,19 +597,19 @@ export default function PixelGridApp() {
           importedAngle: 0, importedFileAngle: 0, importedBasePlan: undefined,
           geoAuto: false, geoManual: suggestAsk.hold ? gridApi.geoManual : 0, geoProvider: suggestAsk.hold && !gridApi.geoTyped,
           placeFor: gridApi.placeFor, pageGeo: { auto: false, manualM: gridApi.geoManual, provider: !gridApi.geoTyped },
-        }, angle, sat);
+        }, angle, sat, { maxCells: SUGGEST_MAX_CELLS });
         if (!c) throw new Error('This trial is too large to be counted plot by plot at an angle. Ask for fewer pixels, species or repetitions, or build it along the pixel rows (angle 0).');
         return c;
       };
       type Count = ReturnType<typeof countOn>;
-      const ask = (field: { u: number; v: number } | null, stakeSteps: number | undefined, countAt?: Count, reps = suggestAsk.reps) => suggestBlockDesign({
+      const ask = (field: { u: number; v: number } | null, stakeSteps: number | undefined, countAt?: Count, reps = suggestAsk.reps, fitOnly = false) => suggestBlockDesign({
         nSpecies: suggestAsk.species, nBlocks: reps, pixels: wantPure,
         res: r, sigmaX: sat.sigmaX, sigmaY: sat.sigmaY, threshold: exp.threshold / 100, anyPosition: sat.anyPosition, placeHeldM, ce90M,
         // The alleys asked for in the panel, none by default: NOT the design's
         // own, which are whatever the layout last had.
         plotAlley: suggestAsk.plotAlley, blockAlley: suggestAsk.blockAlley,
         field, fitsField: field ? fitsField : undefined, stakeSteps, seed: exp.blockDesign.seed,
-        rotationDeg: angle, countAt,
+        rotationDeg: angle, countAt, fitOnly,
       });
       const had = aoi ? utmEnvelope(aoi, epsg) : null;
       const field = had ? { u: had[2] - had[0], v: had[3] - had[1] } : { u: 0, v: 0 };
@@ -645,11 +645,12 @@ export default function PixelGridApp() {
      const onTheField = (g: Rung, n = suggestAsk.reps) => {
        let first: { deg: number; tried: ReturnType<ReturnType<typeof withSat>['ask']> } | null = null;
        let error: string | undefined;
-       for (const deg of angles) {
+       for (const [k, deg] of angles.entries()) {
          const w = withSat(g, deg);
          let tried: ReturnType<typeof w.ask> = null;
          // A turned trial too large to count plot by plot does not fit at that angle; another angle may (Neon, 2026-11-25).
-         try { tried = w.had ? w.ask(w.field, w.stepsOn(aoi!), w.turned ? w.countOn(aoi!, fieldRing) : undefined, n) : null; }
+         // Along the field only a trial that fits is of use: sizes the field cannot hold are not counted (2026-12-07).
+         try { tried = w.had ? w.ask(w.field, w.stepsOn(aoi!), w.turned ? w.countOn(aoi!, fieldRing) : undefined, n, k > 0) : null; }
          catch (e) { error = e instanceof Error ? e.message : String(e); continue; }
          if (tried && tried.fits !== false) return { deg, tried, fits: true };
          if (!first) first = { deg, tried };
