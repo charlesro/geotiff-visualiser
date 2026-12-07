@@ -5794,13 +5794,13 @@ console.log('\nH41. the note\'s model in the engine: a spot on the ground and no
     }
     ok('the minimum plot of each of the note\'s six sensors: central pixel, registered within half a pixel, any pixel, and on a common 2 m grid', off.length === 0, off.join(' ;; ') || '2.75 to 51.75 m, as the note prints them');
     // Its newer version also prints the central pixel and any pixel with its MEASURED geolocation error, in metres.
-    // Its version of 2026-12-01: WorldView-2 1.16 m (was 1.0), Sentinel-2 1.53 m (was 1.4), PlanetScope's blur 11.66 m.
-    const measured = { 'WorldView-2': [1.6, 2.0, 1.16, 9.25, 6.5], 'Pleiades': [2, 5, 1.54, 14, 11], 'PlanetScope': [3, 11.66, 4.3, 29.25, 26.25], 'Sentinel-2': [10, 14, 1.53, 50, 30.75] };
+    // Its version of 2026-12-07: WorldView-2 1.63 m, Pleiades 2.78 m, PlanetScope 3.81 m, Sentinel-2 2.91 m (were 1.16, 1.54, 4.3 and 1.53).
+    const measured = { 'WorldView-2': [1.6, 2.0, 1.63, 10.5, 8], 'Pleiades': [2, 5, 2.78, 16.75, 14.25], 'PlanetScope': [3, 11.66, 3.81, 28.25, 25.25], 'Sentinel-2': [10, 14, 2.91, 51.25, 32.25] };
     const offM = Object.entries(measured).filter(([, [gsd, fwhm, sg, c, a]]) => {
       const f = noteFigures({ gsd, sigmaPsf: fwhm / FWHM_PER_SIGMA, sigmaGeo: sg, threshold: 0.9 });
       return f.central !== c || f.anyPixel !== a;
     }).map(([n]) => n);
-    ok('and with its measured geolocation errors (1.16, 1.54, 4.3 and 1.53 m) the minimum plots it prints: 9.25, 14, 29.25 and 50 m, any pixel 6.5, 11, 26.25 and 30.75 m',
+    ok('and with its measured geolocation errors (1.63, 2.78, 3.81 and 2.91 m) the minimum plots it prints: 10.5, 16.75, 28.25 and 51.25 m, any pixel 8, 14.25, 25.25 and 32.25 m',
       offM.length === 0, offM.join(', '));
     // And from the published accuracies, taken from the page's OWN list (2026-12-01): the designer's CE90 as delivered gives the
     // minimum plots the note prints in that setting, 10.5 / 8, 17.25 / 15, 34.75 / 32.25 and 54.5 / 36.25 m.
