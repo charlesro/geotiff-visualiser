@@ -1,6 +1,5 @@
-import React from 'react';
 import { Boxes, Sprout, ExternalLink } from 'lucide-react';
-import { ZoneExtraction } from '../../lib/zones';
+import type { PixelExtraction } from '../../lib/pixels';
 import { SpeciesClustering } from '../../lib/species-clusters';
 import { GrowingSeasonResult } from '../../lib/phenology';
 import { Button, PrereqNote } from '../ui';
@@ -12,7 +11,7 @@ import { Button, PrereqNote } from '../ui';
  */
 
 interface ClusterStepProps {
-  zones: ZoneExtraction | null;
+  extraction: PixelExtraction | null;
   clustering: SpeciesClustering | null;
   busy: boolean;
   season: GrowingSeasonResult | null;
@@ -24,15 +23,15 @@ export default function ClusterStep(props: ClusterStepProps) {
   const c = props.clustering;
   return (
     <>
-      {!props.zones && (
-        <PrereqNote message="Extract the pixel zones in step 3 first — the clustering reads each field's interior pixels." />
+      {!props.extraction && (
+        <PrereqNote message="Sort the pixels in step 3 first: the clustering reads each field's pure pixels." />
       )}
       <p className="text-xs leading-relaxed text-slate-500">
-        Cluster each species’ fields by their interior growth curve to isolate growth scenarios (sowing date, variety…),
+        Cluster each species’ fields by the growth curve of their pure pixels to isolate growth scenarios (sowing date, variety…),
         then read the growing season from those scenarios. Opens in its own window.
       </p>
 
-      <Button onClick={props.onOpen} busy={props.busy} disabled={!props.zones} className="w-full">
+      <Button onClick={props.onOpen} busy={props.busy} disabled={!props.extraction} className="w-full">
         <Boxes className="h-3.5 w-3.5" />
         {c ? 'Open growth-scenarios window' : 'Cluster & growth scenarios'}
         <ExternalLink className="h-3.5 w-3.5 opacity-70" />

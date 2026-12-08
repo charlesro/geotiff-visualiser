@@ -25,21 +25,25 @@ export function crsToProj4Def(crs: string): string {
   return crs;
 }
 
-/** Derive a CRS string from geotiff.js geoKeys. */
-export function crsFromGeoKeys(geoKeys: any): string {
-  if (geoKeys && geoKeys.ProjectedCSTypeGeoKey) {
-    return `EPSG:${geoKeys.ProjectedCSTypeGeoKey}`;
+/**
+ * One proj4 converter per CRS. Called as proj4(from, to, point), proj4 parses
+ * both definitions again on every call, which was most of the cost of placing
+ * a hundred thousand pixels.
+ */
+const converters = new Map<string, proj4.Converter>();
+function converter(crs: string): proj4.Converter {
+  let c = converters.get(crs);
+  if (!c) {
+    c = proj4('EPSG:4326', crsToProj4Def(crs));
+    converters.set(crs, c);
   }
-  if (geoKeys && geoKeys.GeographicTypeGeoKey) {
-    return `EPSG:${geoKeys.GeographicTypeGeoKey}`;
-  }
-  return 'EPSG:4326';
+  return c;
 }
 
 /** Project WGS84 lng/lat into the given CRS. */
 export function projectToCrs(crs: string, lng: number, lat: number): [number, number] {
   if (crs === 'EPSG:4326') return [lng, lat];
-  return proj4('EPSG:4326', crsToProj4Def(crs), [lng, lat]) as [number, number];
+  return converter(crs).forward([lng, lat]) as [number, number];
 }
 
 /**
@@ -51,7 +55,7 @@ export function unprojectToWgs84(crs: string | undefined, x: number, y: number):
   const crsVal = crs || 'EPSG:4326';
   if (crsVal === 'EPSG:4326') return [x, y];
   try {
-    return proj4(crsToProj4Def(crsVal), 'EPSG:4326', [x, y]) as [number, number];
+    return converter(crsVal).inverse([x, y]) as [number, number];
   } catch (e) {
     return [x, y];
   }

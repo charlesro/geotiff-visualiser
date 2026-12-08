@@ -26,26 +26,18 @@ const ok = (name, cond, extra = '') => {
 };
 
 /**
- * Build an extraction: `nFields` fields of one species, one interior pixel
- * each, over `dates`. `seenOn[dateIndex]` is how many fields saw that date,
- * the rest carry no property for it at all, exactly as a partly-covered
- * acquisition comes out of the zone extraction.
+ * Build the clustering's input: `nFields` fields of one species, each with one
+ * pure pixel, over `dates`. `seenOn[dateIndex]` is how many fields saw that
+ * date; the others have no value there (NaN), exactly as a partly-covered
+ * acquisition comes out of fieldCurves (src/lib/pixels.ts).
  */
 function extraction(dates, nFields, seenOn, valueFor) {
-  const features = [];
+  const fields = [];
   for (let f = 0; f < nFields; f++) {
-    const props = { NewID: `F${f}`, crp_lbl: 'Maize', __pid: f };
-    dates.forEach((d, di) => {
-      if (f < seenOn[di]) props[`NDVI_${d}`] = valueFor(f, di);
-    });
-    features.push({ properties: props });
+    const curve = dates.map((d, di) => (f < seenOn[di] ? valueFor(f, di) : NaN));
+    fields.push({ key: `F${f}`, pid: f, label: `Maize · F${f}`, species: 'Maize', curve, pixelCount: 1 });
   }
-  return {
-    interior: { features },
-    edge: { features: [] },
-    dates,
-    metric: 'NDVI',
-  };
+  return { fields, dates, metric: 'NDVI' };
 }
 
 const DATES = ['2021-03-01', '2021-04-01', '2021-05-01', '2021-06-01', '2021-07-01', '2021-08-01'];

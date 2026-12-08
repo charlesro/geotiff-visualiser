@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Eye, EyeOff, Pause, Play, Trash2 } from 'lucide-react';
 import { RasterLayer } from '../types';
 import { cn } from '../lib/utils';
@@ -13,7 +13,7 @@ interface SceneTimelineProps {
   scenes: RasterLayer[];
   previewSceneId: string | null;
   onPreviewScene: (id: string | null) => void;
-  onDeleteScene: (id: string) => void;
+  onDeleteScene?: (id: string) => void;
 }
 
 const sceneDate = (s: RasterLayer): string => s.datetime?.split('T')[0] || s.name;
@@ -130,13 +130,15 @@ export default function SceneTimeline({ scenes, previewSceneId, onPreviewScene, 
             >
               <EyeOff className="h-3.5 w-3.5" />
             </button>
-            <button
-              onClick={() => onDeleteScene(active.id)}
-              className="rounded p-1 text-slate-400 transition-colors hover:bg-red-500/15 hover:text-red-400"
-              title="Remove this scene from the series"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-            </button>
+            {onDeleteScene && (
+              <button
+                onClick={() => onDeleteScene(active.id)}
+                className="rounded p-1 text-slate-400 transition-colors hover:bg-red-500/15 hover:text-red-400"
+                title="Remove this scene from the series"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            )}
           </>
         ) : (
           <span className="flex items-center gap-1.5 text-[11px] text-slate-500">

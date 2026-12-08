@@ -1,3 +1,5 @@
+import { throwIfCancelled } from '../lib/cancel';
+
 
 export interface STACItem {
   id: string;
@@ -95,6 +97,8 @@ export interface ChunkedSearchOptions {
   onChunkStart?: (index: number, total: number, intervalStart: string, intervalEnd: string) => void;
   onChunkResult?: (index: number, total: number, count: number) => void;
   onChunkError?: (index: number, err: any) => void;
+  /** Checked before each chunk: Stop does not wait for the whole search. */
+  isCancelled?: () => boolean;
 }
 
 /**
@@ -123,6 +127,7 @@ export async function searchSentinel2Chunked(
 
   const allResults: STACItem[] = [];
   for (let i = 0; i < numChunks; i++) {
+    throwIfCancelled(options.isCancelled);
     const intervalStart = new Date(startMs + i * intervalMs).toISOString();
     const intervalEnd = new Date(startMs + (i + 1) * intervalMs).toISOString();
 
@@ -264,74 +269,21 @@ export async function signUrl(url: string, token?: string): Promise<string> {
 }
 
 /**
- * The bulk /sign endpoint started returning 404 for every item; once that
- * is seen, skip it for the whole session instead of burning three retries
- * (with backoff) per tile before the working per-container fallback.
+ * Sign every blob asset of an item with its container's SAS token (`signUrl`
+ * caches one token per container, so a whole series costs one request). The
+ * bulk POST /sign endpoint answered 404, then 405, to every item, and each
+ * scene spent three tries and 3 s of backoff on it before reaching this same
+ * path, so it is no longer tried.
  */
-let bulkSigningBroken = false;
-
 export async function signSTACItem(item: STACItem, token?: string): Promise<STACItem> {
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-  };
-  if (token) {
-    headers['Ocp-Apim-Subscription-Key'] = token;
-  }
-
-  let attempts = 0;
-  while (!bulkSigningBroken && attempts < 3) {
-    try {
-      console.log(`Attempting bulk signing for item: ${item.id} (Attempt ${attempts + 1})`);
-      const response = await fetch('https://planetarycomputer.microsoft.com/api/sas/v1/sign', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(item),
-      });
-
-      if (response.status === 404) {
-        console.warn('Bulk signing endpoint returned 404 — disabling it for this session.');
-        bulkSigningBroken = true;
-        break;
-      }
-
-      if (response.ok) {
-        const signedItem = await response.json();
-        const isSigned = Object.values(signedItem.assets).some((a: any) => a.href.includes('?'));
-        if (isSigned) {
-          console.log(`Bulk signing successful for item: ${item.id}`);
-          return signedItem;
-        }
-        console.warn(`Bulk signing returned unsigned URLs. Breaking immediately to fallback.`);
-        break; // If unsigned due to rate limit, fallback is faster than retrying
-      } else {
-        const errorText = await response.text();
-        console.warn(`Bulk signing failed (Status ${response.status}): ${errorText}`);
-      }
-    } catch (e) {
-      console.warn(`Bulk signing network error:`, e);
-    }
-    
-    attempts++;
-    if (attempts < 3) {
-      await new Promise(resolve => setTimeout(resolve, 1000 * attempts));
-    }
-  }
-
-  console.warn(`Bulk signing completely failed for: ${item.id}. Falling back to individual signing...`);
   const signedItem = JSON.parse(JSON.stringify(item));
-  const assetKeys = Object.keys(signedItem.assets);
-  
-  // Apply tokens to assets using signUrl (which now has a global cache)
-  for (const key of assetKeys) {
-    const asset = signedItem.assets[key];
-    if (asset.href.includes('blob.core.windows.net')) {
-      try {
-        asset.href = await signUrl(asset.href, token);
-      } catch (e) {
-        console.warn(`Final individual signing failed for ${key}:`, e);
-      }
+  for (const [key, asset] of Object.entries<any>(signedItem.assets)) {
+    if (!asset?.href?.includes('blob.core.windows.net')) continue;
+    try {
+      asset.href = await signUrl(asset.href, token);
+    } catch (e) {
+      console.warn(`Signing failed for ${key}:`, e);
     }
   }
-
   return signedItem;
 }

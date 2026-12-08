@@ -1,5 +1,4 @@
 import { Matrix, EigenvalueDecomposition } from 'ml-matrix';
-import { PCA } from 'ml-pca';
 
 /**
  * Dimensionality-reduction methods for the pixel time-series scatter.
@@ -249,15 +248,53 @@ const finite2D = (S: number[][]): boolean => S.every(r => r.every(v => Number.is
 
 // ----- linear methods ---------------------------------------------------------
 
+/**
+ * PCA through the covariance matrix: one pass over the fit rows builds the
+ * D x D covariance, whose eigenvectors are the axes. Same axes and variances
+ * as an SVD of the n x D table (up to sign) without ever holding it as a
+ * matrix. Each axis is turned so its largest loading is positive, so the same
+ * data always gives the same orientation.
+ */
 const pcaEmbed = (fit: number[][], proj: number[][], k: number, whiten: boolean): EmbedResult => {
-  const pca = new PCA(fit, { center: true, scale: false });
-  const scores = pca.predict(proj, { nComponents: k }).to2DArray();
-  const explained = pca.getExplainedVariance().slice(0, k).map(v => v * 100);
-  const loadings = pca.getLoadings().to2DArray().slice(0, k);
-  if (whiten) {
-    const std = axisStd(pca.predict(fit, { nComponents: k }).to2DArray(), k);
-    for (const r of scores) for (let c = 0; c < k; c++) r[c] /= std[c] || 1;
+  const n = fit.length, p = fit[0].length;
+  const mean = colMean(fit);
+  const C = new Float64Array(p * p);
+  const d = new Float64Array(p);
+  for (const r of fit) {
+    for (let i = 0; i < p; i++) d[i] = r[i] - mean[i];
+    for (let i = 0; i < p; i++) {
+      const di = d[i];
+      if (di === 0) continue;
+      const off = i * p;
+      for (let j = i; j < p; j++) C[off + j] += di * d[j];
+    }
   }
+  const den = Math.max(1, n - 1);
+  const S = Array.from({ length: p }, (_, i) => Array.from({ length: p }, (_, j) => (i <= j ? C[i * p + j] : C[j * p + i]) / den));
+  const evd = new EigenvalueDecomposition(new Matrix(S), { assumeSymmetric: true });
+  const V = evd.eigenvectorMatrix;
+  const vals = evd.realEigenvalues.map(v => (v > 0 ? v : 0));
+  const total = vals.reduce((a, b) => a + b, 0) || 1;
+  const order = vals.map((_, i) => i).sort((a, b) => vals[b] - vals[a]).slice(0, Math.min(k, p));
+  const loadings = order.map(ei => {
+    const u = Array.from({ length: p }, (_, j) => V.get(j, ei));
+    let big = 0;
+    for (const v of u) if (Math.abs(v) > Math.abs(big)) big = v;
+    return big < 0 ? u.map(v => -v) : u;
+  });
+  const explained = order.map(ei => (vals[ei] / total) * 100);
+  const scale = order.map(ei => (whiten ? 1 / (Math.sqrt(vals[ei]) || 1) : 1));
+  const kk = loadings.length;
+  const scores = proj.map(r => {
+    const out = new Array<number>(k).fill(0);
+    for (let c = 0; c < kk; c++) {
+      const u = loadings[c];
+      let s = 0;
+      for (let j = 0; j < p; j++) s += (r[j] - mean[j]) * u[j];
+      out[c] = s * scale[c];
+    }
+    return out;
+  });
   return { scores, index: proj.map((_, i) => i), explained, loadings };
 };
 

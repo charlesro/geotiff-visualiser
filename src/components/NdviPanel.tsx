@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { X, Loader2, Sprout } from 'lucide-react';
 import {
   LineChart,
@@ -11,7 +11,7 @@ import {
   ReferenceArea,
   ResponsiveContainer,
 } from 'recharts';
-import { NdviInspection, NdviPixel } from '../lib/ndvi-series';
+import { FieldInspection, InspectPixel } from '../lib/pixels';
 import { ZONE_CLASSES, ZONE_COLOR } from '../lib/legend';
 import { cn } from '../lib/utils';
 
@@ -28,15 +28,15 @@ const ZONE_STYLE = ZONE_CLASSES.map(z => ({ key: z.key, label: z.short, color: z
 const MAX_PIXEL_LINES = 300;
 
 interface NdviPanelProps {
-  inspection: NdviInspection | null;
+  inspection: FieldInspection | null;
   busy: boolean;
   error: string | null;
   onClose: () => void;
   /** Clicking a date on the chart previews that scene on the map. */
   onSelectDate: (date: string) => void;
   /** The pixel selected in the chart or on the map (shared with the map). */
-  highlightPixel: NdviPixel | null;
-  onHighlightPixel: (pixel: NdviPixel | null) => void;
+  highlightPixel: InspectPixel | null;
+  onHighlightPixel: (pixel: InspectPixel | null) => void;
   /** Growing-season window the PCA keeps — shaded on the time axis. */
   seasonWindow: { start: string; end: string } | null;
   /** Growing-season restriction: toggled here, applied to the PCA. */
@@ -116,7 +116,7 @@ export default function NdviPanel({
 
   if (!inspection && !busy && !error) return null;
 
-  const pickPixel = (p: NdviPixel) => {
+  const pickPixel = (p: InspectPixel) => {
     setSelectedZone(null);
     onHighlightPixel(selectedPixelId === p.id ? null : p);
   };
@@ -136,7 +136,7 @@ export default function NdviPanel({
     if (state?.activeLabel) onSelectDate(String(state.activeLabel));
   };
 
-  const lineStyle = (p: NdviPixel): { width: number; opacity: number } => {
+  const lineStyle = (p: InspectPixel): { width: number; opacity: number } => {
     if (selectedPixelId) {
       return p.id === selectedPixelId ? { width: 2.5, opacity: 1 } : { width: 1, opacity: 0.08 };
     }
@@ -160,7 +160,7 @@ export default function NdviPanel({
           </div>
           {inspection && !busy && (
             <div className="text-[11px] text-slate-500">
-              {inspection.metric} · {inspection.distance} m split · {inspection.pixels.length} px · click a date to
+              {inspection.metric} · pure from {Math.round(inspection.threshold * 100)} % · {inspection.pixels.length} px · click a date to
               preview it{mode === 'pixels' && ' · click a curve or a map point to match them'}
             </div>
           )}

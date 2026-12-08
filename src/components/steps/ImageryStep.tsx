@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Eye, EyeOff, Satellite, Trash2 } from 'lucide-react';
 import { RasterLayer } from '../../types';
 import { SeriesFetchParams, SeriesProgress } from '../../lib/fetch-series';
@@ -28,7 +28,7 @@ interface ImageryStepProps {
   datasetRange: DatasetDateRange | null;
   previewSceneId: string | null;
   onPreviewScene: (id: string | null) => void;
-  onDeleteScene: (id: string) => void;
+  onDeleteScene?: (id: string) => void;
 }
 
 function defaultDates(): { start: string; end: string } {
@@ -203,16 +203,18 @@ export default function ImageryStep(props: ImageryStepProps) {
                   <span className="flex items-center gap-2">
                     {typeof cloud === 'number' && <span className="text-slate-600">{cloud.toFixed(0)}% cloud</span>}
                     {previewing && <Eye className="h-3.5 w-3.5" />}
-                    <button
-                      onClick={e => {
-                        e.stopPropagation();
-                        props.onDeleteScene(scene.id);
-                      }}
-                      className="rounded p-0.5 text-slate-600 opacity-0 transition-all hover:bg-red-500/15 hover:text-red-400 group-hover:opacity-100"
-                      title="Remove this scene from the series"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
+                    {props.onDeleteScene && (
+                      <button
+                        onClick={e => {
+                          e.stopPropagation();
+                          props.onDeleteScene?.(scene.id);
+                        }}
+                        className="rounded p-0.5 text-slate-600 opacity-0 transition-all hover:bg-red-500/15 hover:text-red-400 group-hover:opacity-100"
+                        title="Remove this scene from the series"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
                   </span>
                 </div>
               );

@@ -12,10 +12,11 @@
     "test:phenology": "node scripts/phenology-regress.mjs",
     "engine": "python3 server/engine.py",
     "test:clustering": "node scripts/clustering-regress.mjs",
+    "test:purity": "node scripts/purity-regress.mjs",
     "test:pixel-grid": "node scripts/pixel-grid-regress.mjs",
     "test:design-import": "node scripts/design-import-regress.mjs",
     "test:ui-contract": "node scripts/ui-contract-regress.mjs",
-    "test": "npm run test:phenology && npm run test:clustering && npm run test:pixel-grid && npm run test:design-import && npm run test:ui-contract"
+    "test": "npm run test:phenology && npm run test:clustering && npm run test:purity && npm run test:pixel-grid && npm run test:design-import && npm run test:ui-contract"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.1.14",

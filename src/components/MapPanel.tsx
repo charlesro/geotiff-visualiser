@@ -1,26 +1,25 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { MapContainer, TileLayer, GeoJSON, ImageOverlay, CircleMarker, Pane, ScaleControl, useMap, useMapEvents } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { Bbox } from '../lib/geo';
-import { ZoneExtraction } from '../lib/zones';
+import { Bbox, projectToCrs } from '../lib/geo';
 import { polygonLabel } from '../lib/polygon-source';
-import { NdviPixel } from '../lib/ndvi-series';
-import { CLUSTER_COLORS, fieldKeyOf } from '../lib/species-clusters';
-import { mixHexColors } from '../lib/unmix';
+import { PixelExtraction, InspectPixel, cellIndex, fieldKeyOf, pixelId, zoneOf } from '../lib/pixels';
+import { CLUSTER_COLORS } from '../lib/species-clusters';
 import { ZONE_CLASSES, zoneColor, speciesColor } from '../lib/legend';
 import { renderAnalysisGridPreview } from '../lib/mosaic';
 import { DEFAULT_OPTIONS } from '../lib/layer-factory';
 import { GeoTIFFData } from '../lib/geotiff-utils';
-import { LegendRow, GradientLegend } from './ui';
+import { LegendRow } from './ui';
+import PixelLayer, { RotatedImageOverlay } from './PixelLayer';
 import { RasterLayer } from '../types';
 import SceneTimeline from './SceneTimeline';
 import { Activity, Eye, EyeOff, Square } from 'lucide-react';
 import { cn } from '../lib/utils';
 
 /**
- * The single map of the app: polygons (click to select), the buffer-zone
- * pixel split, and an optional true-colour preview of a fetched scene.
+ * The single map of the app: polygons (click to select), the extracted pixels
+ * as squares coloured by class, and a true-colour preview of a fetched scene.
  */
 
 export interface ScenePreview {
@@ -40,32 +39,31 @@ interface MapPanelProps {
   onBoxSelect: (pids: number[]) => void;
   /** Clear the whole selection. */
   onClearSelection: () => void;
-  zones: ZoneExtraction | null;
+  extraction: PixelExtraction | null;
   preview: ScenePreview | null;
   /** Native-10 m analysis grids of the previewed scene; rendered lazily, only
    *  those in view, over the coarse mosaic. */
   clusterGrids: GeoTIFFData[];
-  /** Boundary-prediction heatmap overlays (step 7); empty when off. */
-  predictionOverlays: ScenePreview[];
-  /** Edge·other pixels flagged as boundaries by the PCA-gap finder. */
+  /** Mixed pixels flagged as boundaries by the PCA-gap finder. */
   boundaryPixels: { id: string; lng: number; lat: number }[];
   /** Pixels lassoed in the PCA scatter, mirrored on the map. */
   selectedPixels: { id: string; lng: number; lat: number }[];
   scenes: RasterLayer[];
   previewSceneId: string | null;
   onPreviewScene: (id: string | null) => void;
-  onDeleteScene: (id: string) => void;
+  /** Absent while scenes download (an insert would put a removed scene back). */
+  onDeleteScene?: (id: string) => void;
   /** Called with the clicked polygon while "Inspect NDVI" mode is active. */
   onInspectPolygon: (feature: any) => void;
   /** Field key → scenario index from step 4; colours the clustered fields. */
   clusterAssignment: Map<string, number> | null;
   clusterVersion: number;
   /** Pixels of the polygon open in the NDVI inspector — clickable markers. */
-  inspectPixels: NdviPixel[] | null;
+  inspectPixels: InspectPixel[] | null;
   /** Pixel picked in the NDVI panel or on the map, marked with a white ring. */
   highlightPixel: { id?: string; lng: number; lat: number } | null;
-  onPickPixel: (pixel: NdviPixel) => void;
-  /** When the PCA panel is open, zone dots become clickable to pick a pixel. */
+  onPickPixel: (pixel: InspectPixel) => void;
+  /** When the PCA panel is open, a click on a pixel square picks that pixel. */
   pcaPickMode: boolean;
   onPickMapPixel: (p: { id: string; zone: string; lng: number; lat: number }) => void;
   /** Changes to this object trigger a fitBounds. `padRight` keeps the target
@@ -122,62 +120,6 @@ function FitController({ fitRequest }: { fitRequest: MapPanelProps['fitRequest']
       }
     );
   }, [fitRequest, map]);
-  return null;
-}
-
-/**
- * Image overlay placed *rotated* at three true corners (the UTM grid's
- * NW/NE/SW), via a CSS affine transform recomputed on every map move. The
- * image's own pixels stay uniform — only the placement rotates — so a
- * Sentinel-2 window lines up exactly with the pixel dots (which sit at their
- * true unprojected positions). Leaflet's ImageOverlay can only place images
- * axis-aligned, which is why the UTM rotation made the imagery drift.
- */
-function RotatedImageOverlay({
-  url,
-  corners,
-  opacity,
-}: {
-  url: string;
-  corners: { topLeft: [number, number]; topRight: [number, number]; bottomLeft: [number, number] };
-  opacity: number;
-}) {
-  const map = useMap();
-  useEffect(() => {
-    const img = L.DomUtil.create('img', 'leaflet-image-layer leaflet-zoom-animated pixel-perfect') as HTMLImageElement;
-    img.src = url;
-    img.style.transformOrigin = '0 0';
-    img.style.position = 'absolute';
-    img.style.opacity = String(opacity);
-    img.style.pointerEvents = 'none';
-    map.getPanes().overlayPane!.appendChild(img);
-
-    const tl = L.latLng(corners.topLeft);
-    const tr = L.latLng(corners.topRight);
-    const bl = L.latLng(corners.bottomLeft);
-
-    const reset = () => {
-      const w = img.naturalWidth;
-      const h = img.naturalHeight;
-      if (!w || !h) return;
-      const ptl = map.latLngToLayerPoint(tl);
-      const ptr = map.latLngToLayerPoint(tr);
-      const pbl = map.latLngToLayerPoint(bl);
-      const a = (ptr.x - ptl.x) / w;
-      const b = (ptr.y - ptl.y) / w;
-      const c = (pbl.x - ptl.x) / h;
-      const d = (pbl.y - ptl.y) / h;
-      img.style.transform = `translate(${ptl.x}px, ${ptl.y}px) matrix(${a}, ${b}, ${c}, ${d}, 0, 0)`;
-    };
-
-    img.onload = reset;
-    if (img.complete) reset();
-    map.on('move zoom viewreset zoomend moveend', reset);
-    return () => {
-      map.off('move zoom viewreset zoomend moveend', reset);
-      img.remove();
-    };
-  }, [map, url, opacity, corners.topLeft[0], corners.topLeft[1], corners.topRight[0], corners.topRight[1], corners.bottomLeft[0], corners.bottomLeft[1]]);
   return null;
 }
 
@@ -247,40 +189,36 @@ function ZoomWatcher({ onZoom }: { onZoom: (z: number) => void }) {
   return null;
 }
 
+const pickCells = new WeakMap<PixelExtraction, Map<number, number>>();
+
 /**
- * While the PCA panel is open, a click on the map picks the nearest zone
- * pixel (within ~1 pixel) and reports it, so it highlights in the scatter.
- * One O(n) search per click — cheaper and smoother than making every dot an
- * interactive layer (which would hit-test on every hover).
+ * While the PCA panel is open, a click on the map picks the pixel whose square
+ * it landed in: the click is placed on the lattice and looked up, one step
+ * whatever the number of pixels.
  */
 function PixelPicker({
   active,
-  zones,
+  extraction,
   onPick,
 }: {
   active: boolean;
-  zones: ZoneExtraction | null;
+  extraction: PixelExtraction | null;
   onPick: (p: { id: string; zone: string; lng: number; lat: number }) => void;
 }) {
+  // Built the first time pick mode is on, not with every sort; kept per table.
+  const cells = useMemo(() => {
+    if (!active || !extraction) return null;
+    let c = pickCells.get(extraction);
+    if (!c) pickCells.set(extraction, (c = cellIndex(extraction)));
+    return c;
+  }, [active, extraction]);
   useMapEvents({
     click: e => {
-      if (!active || !zones) return;
-      const { lat, lng } = e.latlng;
-      const cosLat = Math.cos((lat * Math.PI) / 180);
-      let best: any = null;
-      let bestD = Infinity;
-      for (const f of [...zones.interior.features, ...zones.edge.features]) {
-        const c = f.geometry?.coordinates;
-        if (!c) continue;
-        const dLat = c[1] - lat;
-        const dLng = (c[0] - lng) * cosLat;
-        const d = dLat * dLat + dLng * dLng;
-        if (d < bestD) { bestD = d; best = f; }
-      }
-      // Accept only if the click landed within ~8 m of a pixel centre.
-      if (best && Math.sqrt(bestD) * 111320 < 8) {
-        onPick({ id: best.properties.id, zone: best.properties.zone, lng: best.geometry.coordinates[0], lat: best.geometry.coordinates[1] });
-      }
+      if (!active || !extraction || !cells) return;
+      const [x, y] = projectToCrs(extraction.crs, e.latlng.lng, e.latlng.lat);
+      const i = cells.get(Math.floor(x / extraction.res) * 2_000_000 + Math.floor(y / extraction.res));
+      if (i === undefined) return;
+      onPick({ id: pixelId(extraction, i), zone: zoneOf(extraction, i), lng: extraction.lng[i], lat: extraction.lat[i] });
     },
   });
   return null;
@@ -369,7 +307,7 @@ function BboxSelector({ polygons, onSelectBox }: { polygons: any | null; onSelec
   );
 }
 
-export default function MapPanel({ polygons, selectedIds, onTogglePolygon, onBoxSelect, onClearSelection, zones, clusterAssignment, clusterVersion, preview, clusterGrids, boundaryPixels, selectedPixels, predictionOverlays, scenes, previewSceneId, onPreviewScene, onDeleteScene, onInspectPolygon, inspectPixels, highlightPixel, onPickPixel, pcaPickMode, onPickMapPixel, fitRequest }: MapPanelProps) {
+export default function MapPanel({ polygons, selectedIds, onTogglePolygon, onBoxSelect, onClearSelection, extraction, clusterAssignment, clusterVersion, preview, clusterGrids, boundaryPixels, selectedPixels, scenes, previewSceneId, onPreviewScene, onDeleteScene, onInspectPolygon, inspectPixels, highlightPixel, onPickPixel, pcaPickMode, onPickMapPixel, fitRequest }: MapPanelProps) {
   const [basemap, setBasemap] = useState<BasemapKey>('dark');
   const [mapZoom, setMapZoom] = useState(0);
   const [showZoneDots, setShowZoneDots] = useState(true);
@@ -377,10 +315,6 @@ export default function MapPanel({ polygons, selectedIds, onTogglePolygon, onBox
   // coarse mosaic so the zone dots sit on their true 10 m pixels, not on the
   // much coarser preview squares.
   const hideCoarseMosaic = clusterGrids.length > 0 && mapZoom >= 15;
-  // Colour edge_other_species pixels by their mixing fraction instead of a
-  // flat class colour: own species at α=1 ↔ partner species at α=0.
-  const [showMixing, setShowMixing] = useState(false);
-  const hasMixing = (zones?.unmixing?.count ?? 0) > 0;
   const [probeMode, setProbeMode] = useState(false);
   // Polygon click handlers are bound when the GeoJSON layer mounts (the
   // layer only remounts when polygons/selection change); read the mode and
@@ -396,14 +330,15 @@ export default function MapPanel({ polygons, selectedIds, onTogglePolygon, onBox
   // What the polygon outlines encode right now — drives both the colouring
   // and the legend, so the two can never disagree.
   const polygonMode: 'scenario' | 'species' | 'neutral' =
-    clusterAssignment && clusterAssignment.size > 0 ? 'scenario' : zones && showZoneDots ? 'neutral' : 'species';
+    clusterAssignment && clusterAssignment.size > 0 ? 'scenario' : extraction && showZoneDots ? 'neutral' : 'species';
 
-  // GeoJSON layers only restyle when remounted, so key them on their inputs.
+  // GeoJSON layers only restyle when remounted, so key them on their inputs,
+  // except the selection: a click restyles the layers in place (remounting
+  // thousands of polygons and tooltips per click was the slow part).
   const polygonsKey = useMemo(
-    () => `polys-${polygons?.features?.length ?? 0}-${Array.from(selectedIds).join('.')}-cl${clusterVersion}-${polygonMode}`,
-    [polygons, selectedIds, clusterVersion, polygonMode]
+    () => `polys-${polygons?.features?.length ?? 0}-cl${clusterVersion}-${polygonMode}`,
+    [polygons, clusterVersion, polygonMode]
   );
-  const zonesKey = useMemo(() => (zones ? Date.now() : 0), [zones]);
 
   // Legend data for the active polygon encoding.
   const speciesLegend = useMemo<[string, number][]>(() => {
@@ -424,14 +359,6 @@ export default function MapPanel({ polygons, selectedIds, onTogglePolygon, onBox
     return Array.from(counts.entries()).sort((a, b) => a[0] - b[0]);
   }, [clusterAssignment, polygonMode]);
 
-  const zoneCount = (key: string): number =>
-    key === 'interior'
-      ? zones?.interior.features.length ?? 0
-      : key === 'edge_other_species'
-        ? zones?.edgeCounts.other ?? 0
-        : key === 'edge_same_species'
-          ? zones?.edgeCounts.same ?? 0
-          : zones?.edgeCounts.isolated ?? 0;
 
   const polygonStyle = (feature: any) => {
     const selected = selectedIds.has(feature?.properties?.__pid);
@@ -474,6 +401,16 @@ export default function MapPanel({ polygons, selectedIds, onTogglePolygon, onBox
     return { color: s.color, weight: s.weight, opacity: s.opacity, fill: false };
   };
 
+  // The handlers bound at mount read the current style and selection.
+  const styleRef = useRef({ polygonStyle, outlineStyle, selectedIds });
+  styleRef.current = { polygonStyle, outlineStyle, selectedIds };
+  const fillLayer = useRef<L.GeoJSON | null>(null);
+  const outlineLayer = useRef<L.GeoJSON | null>(null);
+  useEffect(() => {
+    fillLayer.current?.setStyle(f => styleRef.current.polygonStyle(f));
+    outlineLayer.current?.setStyle(f => styleRef.current.outlineStyle(f));
+  }, [selectedIds]);
+
   const onEachPolygon = (feature: any, layer: L.Layer) => {
     const path = layer as L.Path;
     const scenario = clusterAssignment?.get(fieldKeyOf(feature?.properties));
@@ -485,40 +422,9 @@ export default function MapPanel({ polygons, selectedIds, onTogglePolygon, onBox
         if (probeRef.current) handlersRef.current.onInspectPolygon(feature);
         else handlersRef.current.onTogglePolygon(feature.properties.__pid);
       },
-      mouseover: () => path.setStyle({ weight: selectedIds.has(feature?.properties?.__pid) ? 6.5 : 4 }),
-      mouseout: () => path.setStyle(polygonStyle(feature)),
+      mouseover: () => path.setStyle({ weight: styleRef.current.selectedIds.has(feature?.properties?.__pid) ? 6.5 : 4 }),
+      mouseout: () => path.setStyle(styleRef.current.polygonStyle(feature)),
     });
-  };
-
-  // interactive:false — the dots never swallow clicks (picking a pixel for
-  // the PCA scatter is handled by a single map-click nearest-pixel search,
-  // see PixelPicker, which avoids hit-testing every dot on hover).
-  const pixelToMarker = (feature: any, latlng: L.LatLng) => {
-    const props = feature.properties || {};
-    let fill = zoneColor(props.zone);
-    // Mixing view: blend the two species' own colours by the species-A
-    // proportion (B at 0 → A at 1).
-    if (showMixing && props.zone === 'edge_other_species' && typeof props.mix_frac_a === 'number') {
-      fill = mixHexColors(speciesColor(props.mix_b_species), speciesColor(props.mix_a_species), props.mix_frac_a);
-    }
-    return L.circleMarker(latlng, {
-      radius: 3,
-      stroke: true,
-      color: '#0b0e11',
-      weight: 0.8,
-      opacity: 0.9,
-      fillColor: fill,
-      fillOpacity: 0.95,
-      interactive: false,
-    });
-  };
-
-  const boundaryStyle = {
-    color: '#f8fafc',
-    weight: 1.2,
-    dashArray: '4 4',
-    opacity: 0.8,
-    fill: false,
   };
 
   return (
@@ -535,7 +441,7 @@ export default function MapPanel({ polygons, selectedIds, onTogglePolygon, onBox
         <ScaleControl position="bottomleft" />
         <FitController fitRequest={fitRequest} />
         <BboxSelector polygons={polygons} onSelectBox={onBoxSelect} />
-        <PixelPicker active={pcaPickMode} zones={zones} onPick={onPickMapPixel} />
+        <PixelPicker active={pcaPickMode} extraction={extraction} onPick={onPickMapPixel} />
         <ZoomWatcher onZoom={setMapZoom} />
         <button
           onClick={() => setProbeMode(p => !p)}
@@ -563,12 +469,9 @@ export default function MapPanel({ polygons, selectedIds, onTogglePolygon, onBox
           />
         )}
         <ClusterPreviewLayer grids={clusterGrids} sceneId={previewSceneId} zoom={mapZoom} />
-        {predictionOverlays.map((c, i) => (
-          <ImageOverlay key={`predict-${i}`} url={c.url} bounds={c.bounds} opacity={c.opacity} className="pixel-perfect" />
-        ))}
 
         {polygons && (
-          <GeoJSON key={polygonsKey} data={polygons} style={polygonStyle} onEachFeature={onEachPolygon} />
+          <GeoJSON ref={fillLayer} key={polygonsKey} data={polygons} style={polygonStyle} onEachFeature={onEachPolygon} />
         )}
 
         {/* Field outlines, redrawn in a top pane (z-index above the overlay and
@@ -577,6 +480,7 @@ export default function MapPanel({ polygons, selectedIds, onTogglePolygon, onBox
         {polygons && (
           <Pane name="field-outlines" style={{ zIndex: 640, pointerEvents: 'none' }}>
             <GeoJSON
+              ref={outlineLayer}
               key={`outline-${polygonsKey}`}
               data={polygons}
               style={outlineStyle}
@@ -586,22 +490,7 @@ export default function MapPanel({ polygons, selectedIds, onTogglePolygon, onBox
           </Pane>
         )}
 
-        {zones && (
-          <>
-            {showZoneDots && (
-              <>
-                <GeoJSON key={`zone-edge-${zonesKey}-${showMixing ? 'mix' : 'cls'}`} data={zones.edge} pointToLayer={pixelToMarker} />
-                <GeoJSON key={`zone-interior-${zonesKey}`} data={zones.interior} pointToLayer={pixelToMarker} />
-              </>
-            )}
-            <GeoJSON
-              key={`zone-boundaries-${zonesKey}`}
-              data={zones.boundaries}
-              style={boundaryStyle}
-              interactive={false}
-            />
-          </>
-        )}
+        {extraction && showZoneDots && <PixelLayer extraction={extraction} />}
 
         {/* Pixels of the inspected polygon: click one to highlight its curve. */}
         {inspectPixels?.map(p => {
@@ -678,21 +567,6 @@ export default function MapPanel({ polygons, selectedIds, onTogglePolygon, onBox
         ))}
       </div>
 
-      {/* Boundary-prediction heatmap legend */}
-      {predictionOverlays.length > 0 && (
-        <div className="absolute left-3 top-3 z-[1000] rounded-md border border-white/10 bg-[#11151acc] px-3 py-2 backdrop-blur">
-          <div className="mb-1 text-[11px] font-medium uppercase tracking-wide text-slate-500">Predicted boundary</div>
-          <div
-            className="h-2 w-40 rounded"
-            style={{ background: 'linear-gradient(to right, #140b34, #88226a, #de4940, #fcdc8c)' }}
-          />
-          <div className="mt-0.5 flex justify-between text-[10px] text-slate-500">
-            <span>low</span>
-            <span>high likelihood</span>
-          </div>
-        </div>
-      )}
-
       {/* Scene timeline */}
       <SceneTimeline
         scenes={scenes}
@@ -726,7 +600,7 @@ export default function MapPanel({ polygons, selectedIds, onTogglePolygon, onBox
               <LegendRow key={n} color={CLUSTER_COLORS[n % CLUSTER_COLORS.length]} label={`Scenario ${n + 1}`} count={c} shape="square" />
             ))}
           {polygonMode === 'neutral' && (
-            <div className="py-0.5 text-[11px] text-slate-500">Pixel classes are the dots below.</div>
+            <div className="py-0.5 text-[11px] text-slate-500">Pixel classes are the squares below.</div>
           )}
           {selectedIds.size > 0 && (
             <button onClick={onClearSelection} className="group flex w-full items-center gap-2 py-0.5 text-left" title="Clear the selection">
@@ -738,48 +612,24 @@ export default function MapPanel({ polygons, selectedIds, onTogglePolygon, onBox
             </button>
           )}
 
-          {/* What the pixel dots mean */}
-          {zones && (
+          {/* What the pixel squares mean */}
+          {extraction && (
             <div className="mt-2 border-t border-white/10 pt-2">
               <div className="mb-1 flex items-start justify-between gap-2">
                 <span className="text-[11px] font-medium uppercase tracking-wide text-slate-500">
-                  Pixel class · {zones.metric} · {zones.distance} m
+                  Pixels · {extraction.metric} · pure from {Math.round(extraction.threshold * 100)} %
                 </span>
                 <button
                   onClick={() => setShowZoneDots(s => !s)}
                   className="shrink-0 text-slate-400 transition-colors hover:text-white"
-                  title={showZoneDots ? 'Hide the pixel dots' : 'Show the pixel dots'}
+                  title={showZoneDots ? 'Hide the pixels' : 'Show the pixels'}
                 >
                   {showZoneDots ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
                 </button>
               </div>
-              {ZONE_CLASSES.map(z => (
-                <LegendRow key={z.key} color={z.color} label={z.short} count={zoneCount(z.key)} />
+              {ZONE_CLASSES.map((z, code) => (
+                <LegendRow key={z.key} color={z.color} label={z.short} count={extraction.counts[code]} shape="square" />
               ))}
-
-              {hasMixing && (
-                <div className="mt-2 border-t border-white/10 pt-2">
-                  <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-300">
-                    <input
-                      type="checkbox"
-                      checked={showMixing}
-                      onChange={e => setShowMixing(e.target.checked)}
-                      className="accent-sky-500"
-                    />
-                    <span className="font-medium text-slate-200">Recolour edge·other by species mix</span>
-                  </label>
-                  {showMixing && (
-                    <div className="mt-1.5">
-                      <GradientLegend
-                        from={speciesColor(zones.unmixing!.speciesB)}
-                        to={speciesColor(zones.unmixing!.speciesA)}
-                        leftLabel={`100% ${zones.unmixing!.speciesB}`}
-                        rightLabel={`100% ${zones.unmixing!.speciesA}`}
-                      />
-                    </div>
-                  )}
-                </div>
-              )}
             </div>
           )}
         </div>

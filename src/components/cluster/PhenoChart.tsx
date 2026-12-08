@@ -7,11 +7,11 @@
  * had to be made three times (the leap-day collision and the tick thinning each
  * got fixed twice before this). One component, three configurations.
  */
-import React, { useId, useMemo, useRef, useState } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 import { LineChart, Line, XAxis, YAxis, ReferenceArea, ReferenceLine, ResponsiveContainer } from 'recharts';
-import { dayIndex, dayIndexToDate } from '../../lib/phenology';
+import { dayIndex } from '../../lib/phenology';
 import { cn } from '../../lib/utils';
-import { MonthMark, PARTIAL_SUPPORT, monthsOf } from './model';
+import { PARTIAL_SUPPORT, monthsOf } from './model';
 
 /**
  * The chart's x axis, in absolute day index.

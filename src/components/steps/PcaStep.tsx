@@ -1,6 +1,5 @@
-import React from 'react';
 import { BarChart3, Download, ExternalLink, Sprout } from 'lucide-react';
-import { PixelZone, ZoneExtraction } from '../../lib/zones';
+import { ExtractedField, PixelExtraction, PixelZone } from '../../lib/pixels';
 import { PcaRunResult } from '../../lib/pca';
 import { GrowingSeasonResult } from '../../lib/phenology';
 import { SpeciesClustering, CLUSTER_COLORS } from '../../lib/species-clusters';
@@ -79,7 +78,7 @@ function ZonePicker({
 }
 
 interface PcaStepProps {
-  zones: ZoneExtraction | null;
+  extraction: PixelExtraction | null;
   clustering: SpeciesClustering | null;
   scope: string;
   onScopeChange: (scope: string) => void;
@@ -90,8 +89,8 @@ interface PcaStepProps {
   onFieldsChange: (fields: Set<number> | null) => void;
   /** Extracted fields grouped into neighbour clusters, ordered by pixel count. */
   fieldGroups: {
-    groups: { id: string; items: ZoneExtraction['perPolygon']; px: number }[];
-    solo: ZoneExtraction['perPolygon'];
+    groups: { id: string; items: ExtractedField[]; px: number }[];
+    solo: ExtractedField[];
   };
   fitZones: PixelZone[];
   onFitZonesChange: (zones: PixelZone[]) => void;
@@ -112,7 +111,7 @@ interface PcaStepProps {
 }
 
 export default function PcaStep(props: PcaStepProps) {
-  const perPolygon = props.zones?.perPolygon || [];
+  const perPolygon = props.extraction?.fields || [];
   const fieldCount = props.fields === null ? perPolygon.length : props.fields.size;
 
   const setFields = (next: Set<number>) =>
@@ -147,9 +146,9 @@ export default function PcaStep(props: PcaStepProps) {
 
   return (
     <>
-      {!props.zones && <PrereqNote message="Extract the pixel zones in step 3 first — the PCA runs on those pixels." />}
+      {!props.extraction && <PrereqNote message="Sort the pixels in step 3 first: the PCA runs on them." />}
 
-      {props.zones && (
+      {props.extraction && (
         <Field
           label="Scenario scope"
           hint={
@@ -187,7 +186,7 @@ export default function PcaStep(props: PcaStepProps) {
         </p>
       )}
 
-      {props.zones && (
+      {props.extraction && (
         <details className="rounded-md border border-white/10 px-2.5 py-1.5">
           <summary className="cursor-pointer select-none text-xs text-slate-400 hover:text-slate-200">
             Fields · {fieldCount}/{perPolygon.length} included
@@ -230,7 +229,7 @@ export default function PcaStep(props: PcaStepProps) {
                           className="accent-sky-500"
                         />
                         <span className="truncate">{p.label}</span>
-                        <span className="ml-auto shrink-0 text-slate-600">{p.interior + p.edge} px</span>
+                        <span className="ml-auto shrink-0 text-slate-600">{p.total} px</span>
                       </label>
                     );
                   })}
@@ -254,7 +253,7 @@ export default function PcaStep(props: PcaStepProps) {
                     className="accent-sky-500"
                   />
                   <span className="truncate">{p.label}</span>
-                  <span className="ml-auto shrink-0 text-slate-600">{p.interior + p.edge} px</span>
+                  <span className="ml-auto shrink-0 text-slate-600">{p.total} px</span>
                 </label>
               );
             })}
@@ -262,7 +261,7 @@ export default function PcaStep(props: PcaStepProps) {
         </details>
       )}
 
-      {props.zones && (
+      {props.extraction && (
         <div className="space-y-2 rounded-md border border-white/10 p-2.5">
           <ZonePicker
             label="Fit axes on"
@@ -306,7 +305,7 @@ export default function PcaStep(props: PcaStepProps) {
       <Button
         onClick={props.onRun}
         busy={props.busy}
-        disabled={!props.zones || fieldCount === 0}
+        disabled={!props.extraction || fieldCount === 0}
         title={fieldCount === 0 ? 'Select at least one field above' : undefined}
         className="w-full"
       >

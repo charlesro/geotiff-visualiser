@@ -1,13 +1,14 @@
-import { ZoneExtraction } from './zones';
+import type { FieldCurve } from './pixels';
 
 /**
  * Per-species clustering of fields by their growth curve.
  *
  * Fields of the same species can follow different growth scenarios (sowing
- * date, variety, management…). To isolate them before the PCA, each field is
- * summarized by the mean time series of its interior pixels (edge pixels are
- * contaminated by the neighbours) and k-means is run separately within every
- * species group, so clusters never mix species.
+ * date, variety, management). To isolate them before the PCA, each field is
+ * summarized by the mean time series of its pure pixels (mixed pixels carry
+ * their neighbours' signal; a field with no pure pixel falls back on them, see
+ * fieldCurves in pixels.ts) and k-means is run separately within every species
+ * group, so clusters never mix species.
  */
 
 // Vivid cyan / orange / blue / purple tones that punch through the green /
@@ -84,74 +85,39 @@ export interface SpeciesClustering {
   createdAt: number;
 }
 
-/** Field identity of a pixel point or polygon feature (matches zones.ts). */
-export const fieldKeyOf = (props: any): string => String(props?.NewID ?? `pid:${props?.__pid}`);
-
 /** Cluster on dates observed by at least this fraction of fields. */
 const DATE_COVERAGE_THRESHOLD = 0.8;
 
-export function clusterBySpecies(extraction: ZoneExtraction, k: number): SpeciesClustering {
-  const prefix = `${extraction.metric}_`;
+/** The fields' mean curves, as fieldCurves (pixels.ts) builds them from the pixel table. */
+export interface CurveInput {
+  fields: FieldCurve[];
+  dates: string[];
+  metric: string;
+}
 
-  // Group the extracted pixels by field. Interior pixels carry the field's
-  // own signal; edge pixels are only used for fields too small to have any.
+export function clusterBySpecies(input: CurveInput, k: number): SpeciesClustering {
   interface FieldAcc {
     key: string;
     pid: number | undefined;
     species: string;
     label: string;
-    interior: any[];
-    edge: any[];
   }
   const fields = new Map<string, FieldAcc>();
-  const collect = (features: any[], target: 'interior' | 'edge') => {
-    for (const p of features) {
-      const props = p.properties || {};
-      const key = fieldKeyOf(props);
-      let acc = fields.get(key);
-      if (!acc) {
-        const species = props.crp_lbl ?? props.species ?? 'unknown';
-        acc = {
-          key,
-          pid: props.__pid,
-          species: String(species),
-          label: props.NewID !== undefined ? `${species} · ${props.NewID}` : `Polygon ${(props.__pid ?? 0) + 1}`,
-          interior: [],
-          edge: [],
-        };
-        fields.set(key, acc);
-      }
-      acc[target].push(props);
-    }
-  };
-  collect(extraction.interior.features, 'interior');
-  collect(extraction.edge.features, 'edge');
+  const rawCurves = new Map<string, { curve: number[]; pixelCount: number }>();
+  for (const f of input.fields) {
+    if (fields.has(f.key)) continue;
+    fields.set(f.key, { key: f.key, pid: f.pid, species: f.species, label: f.label });
+    rawCurves.set(f.key, { curve: f.curve, pixelCount: f.pixelCount });
+  }
 
   if (fields.size < 2) {
-    throw new Error('Clustering needs at least 2 fields — select more polygons in step 1.');
+    throw new Error('Clustering needs at least 2 fields. Select more polygons in step 1.');
   }
 
   // Per-field mean curve over all extraction dates (NaN where unobserved).
-  const allDates = extraction.dates;
+  const allDates = input.dates;
   if (allDates.length < 3) {
-    throw new Error(`Only ${allDates.length} acquisition date(s) — at least 3 are needed to cluster growth curves.`);
-  }
-  const rawCurves = new Map<string, { curve: number[]; pixelCount: number }>();
-  for (const acc of fields.values()) {
-    const pixels = acc.interior.length > 0 ? acc.interior : acc.edge;
-    const curve = allDates.map(date => {
-      let sum = 0;
-      let n = 0;
-      for (const props of pixels) {
-        const v = props[prefix + date];
-        if (typeof v === 'number' && isFinite(v)) {
-          sum += v;
-          n++;
-        }
-      }
-      return n > 0 ? sum / n : NaN;
-    });
-    rawCurves.set(acc.key, { curve, pixelCount: pixels.length });
+    throw new Error(`Only ${allDates.length} acquisition date(s), at least 3 are needed to cluster growth curves.`);
   }
 
   // Complete-case matrix for the PARTITION only: well-covered dates, and the
@@ -259,7 +225,7 @@ export function clusterBySpecies(extraction: ZoneExtraction, k: number): Species
     dates: allDates,
     clusteringDates,
     k,
-    metric: extraction.metric,
+    metric: input.metric,
     droppedFields,
     createdAt: Date.now(),
   };

@@ -10,11 +10,11 @@
  * forward. Everything downstream — the growth period, the fitted model, the
  * extra imagery — is added on top of this.
  */
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { X, Boxes, Loader2, ImagePlus, Sprout, Check } from 'lucide-react';
 import { CLUSTER_COLORS, SpeciesClustering } from '../../lib/species-clusters';
 import { SceneCandidate, SceneClarity } from '../../lib/fetch-series';
-import { ZoneExtraction } from '../../lib/zones';
+import type { PixelExtraction } from '../../lib/pixels';
 import { Button, ErrorNote, Explain, NumberInput, PrereqNote, ProgressBar, StopButton } from '../ui';
 import { cn } from '../../lib/utils';
 import {
@@ -35,20 +35,16 @@ import {
   baseYearOf,
   keptScenarios,
   MonthMark,
-  monthsOf,
   topScenariosValue,
   useImageryFlow,
 } from './model';
-
-/** Shorter than this and the sweep was a slip, not a plant period. */
-const MIN_PERIOD_DAYS = 10;
 
 export interface ClusterPanelProps {
   width: number;
   onWidthChange: (w: number) => void;
   onClose: () => void;
 
-  zones: ZoneExtraction | null;
+  extraction: PixelExtraction | null;
   clustering: SpeciesClustering | null;
   busy: boolean;
   error: string | null;
@@ -67,7 +63,7 @@ export interface ClusterPanelProps {
   onToggleExcluded: (species: string, cluster: number, day: number) => void;
 
   // --- filling holes in the series with more imagery ---
-  /** False until there are pixel zones to measure a candidate scene against. */
+  /** False until there are sorted pixels to measure a candidate scene against. */
   canAddScenes: boolean;
   /** `range` is inclusive and already excludes the acquisitions bounding the hole. */
   onFindScenes: (range: { start: string; end: string }, maxCloud: number) => Promise<SceneCandidate[]>;
@@ -128,7 +124,6 @@ export default function ClusterSeasonPanel(props: ClusterPanelProps) {
   };
 
   const baseYear = baseYearOf(c?.dates);
-  const months = useMemo(() => (c ? monthsOf(c.dates, baseYear) : []), [c, baseYear]);
 
   const totals = useMemo(() => {
     if (!c) return null;
@@ -253,7 +248,7 @@ export default function ClusterSeasonPanel(props: ClusterPanelProps) {
                 title={
                   props.canAddScenes
                     ? 'Pick a stretch of months to look for more imagery in'
-                    : 'Extract the pixel zones in step 3 first'
+                    : 'Sort the pixels in step 3 first'
                 }
                 className={cn(
                   'inline-flex items-center gap-1.5 rounded-md border px-2 py-1.5 text-[11px] transition-colors',
@@ -267,7 +262,7 @@ export default function ClusterSeasonPanel(props: ClusterPanelProps) {
                 {armed ? 'Done' : 'Add imagery'}
               </button>
             )}
-            <Button onClick={() => props.onRun(k)} busy={props.busy} disabled={!props.zones}>
+            <Button onClick={() => props.onRun(k)} busy={props.busy} disabled={!props.extraction}>
               <Boxes className="h-3.5 w-3.5" />
               {c ? 'Re-cluster' : 'Find scenarios'}
             </Button>
@@ -321,8 +316,8 @@ export default function ClusterSeasonPanel(props: ClusterPanelProps) {
       )}
 
       <div className="flex-1 space-y-6 overflow-y-auto px-4 py-4">
-        {!props.zones && (
-          <PrereqNote message="Extract the pixel zones in step 3 first — the clustering reads each field's interior pixels." />
+        {!props.extraction && (
+          <PrereqNote message="Sort the pixels in step 3 first: the clustering reads each field's pure pixels." />
         )}
         <ErrorNote message={props.error} />
         {props.busy && (
@@ -330,11 +325,10 @@ export default function ClusterSeasonPanel(props: ClusterPanelProps) {
             <Loader2 className="h-3.5 w-3.5 animate-spin" /> Clustering each species…
           </p>
         )}
-        {props.zones && !c && !props.busy && (
+        {props.extraction && !c && !props.busy && (
           <p className="text-[11px] leading-relaxed text-slate-500">
-            Each field is summarised by the mean {props.zones.metric} curve of its interior pixels — edge
-            pixels are contaminated by the neighbouring parcel. k-means then runs within every species
-            separately, so a scenario is always one crop.
+            Each field is summarised by the mean {props.extraction.metric} curve of its pure pixels. k-means then runs
+            within every species separately, so a scenario is always one crop.
           </p>
         )}
 

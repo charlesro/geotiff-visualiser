@@ -624,6 +624,16 @@ type PickClustering = {
  * when its scenario did not survive rather than being applied to a stranger.
  */
 export function remapSeasonPicks(prev: PickClustering, next: PickClustering, picks: SeasonPicks): SeasonPicks {
+  return remapByScenario(prev, next, picks, (w, shift) => ({ start: w.start + shift, end: w.end + shift }));
+}
+
+/** The days dropped from each scenario's fit, carried across a re-clustering like the marks. */
+export function remapExcludedDays(prev: PickClustering, next: PickClustering, days: Record<string, number[]>): Record<string, number[]> {
+  return remapByScenario(prev, next, days, (list, shift) => list.map(d => d + shift));
+}
+
+/** What remapSeasonPicks does, for anything kept per scenario on the day axis. */
+function remapByScenario<T>(prev: PickClustering, next: PickClustering, picks: Record<string, T>, move: (v: T, shift: number) => T): Record<string, T> {
   if (Object.keys(picks).length === 0) return picks;
   // Re-anchor the day axis first: both ends of a window move together.
   const shift =
@@ -641,7 +651,7 @@ export function remapSeasonPicks(prev: PickClustering, next: PickClustering, pic
 
   // Walk the OLD clustering rather than parsing the keys back apart: the key is
   // an opaque join of species and index, and a species name can contain anything.
-  const out: SeasonPicks = {};
+  const out: Record<string, T> = {};
   for (const group of prev.groups) {
     const before = membersOf(prev, group.species);
     const after = membersOf(next, group.species);
@@ -661,7 +671,7 @@ export function remapSeasonPicks(prev: PickClustering, next: PickClustering, pic
         }
       }
       if (bestCluster < 0 || bestScore < PICK_CARRYOVER) continue; // no clear successor
-      out[pickKey(group.species, bestCluster)] = { start: win.start + shift, end: win.end + shift };
+      out[pickKey(group.species, bestCluster)] = move(win, shift);
     }
   }
   return out;
@@ -1133,7 +1143,7 @@ function fitDoubleLogistic(
   const params = unpack(best!.x);
   const sse = sseOf(ts, ys, params);
   const rmse = Math.sqrt(sse / n);
-  const { sos, eos, peakVal } = deriveSeason(params, Math.min(...ts), Math.max(...ts));
+  const { sos, eos } = deriveSeason(params, Math.min(...ts), Math.max(...ts));
 
   let maxAbsResid = 0;
   for (let i = 0; i < n; i++) maxAbsResid = Math.max(maxAbsResid, Math.abs(beck(ts[i], params) - ys[i]));
@@ -1141,7 +1151,6 @@ function fitDoubleLogistic(
   const ssTot = ys.reduce((s, v) => s + (v - yMean) ** 2, 0);
   const r2 = 1 - sse / Math.max(ssTot, 1e-12);
   const obsRange = ymax - ymin;
-  const relRmse = rmse / Math.max(peakVal, 1e-6);
 
   // Poor-fit gate. The thing worth refusing is a curve this model cannot
   // describe at all — a multi-cut perennial, where one rise-and-fall is fitted

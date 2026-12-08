@@ -273,19 +273,6 @@ export function LegendRow({
   );
 }
 
-/** A horizontal colour gradient with end labels — for continuous encodings. */
-export function GradientLegend({ from, to, leftLabel, rightLabel }: { from: string; to: string; leftLabel: string; rightLabel: string }) {
-  return (
-    <div>
-      <div className="h-2 w-full rounded" style={{ background: `linear-gradient(to right, ${from}, ${to})` }} />
-      <div className="mt-0.5 flex justify-between text-[10px] text-slate-500">
-        <span className="truncate">{leftLabel}</span>
-        <span className="truncate">{rightLabel}</span>
-      </div>
-    </div>
-  );
-}
-
 export function Stat({ label, value, accent }: { label: string; value: React.ReactNode; accent?: string }) {
   return (
     <div className="rounded-md border border-white/10 bg-[#0b0e11] px-2.5 py-2">

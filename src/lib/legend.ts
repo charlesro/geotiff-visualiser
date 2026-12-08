@@ -1,4 +1,4 @@
-import { PixelZone } from './zones';
+import type { PixelZone } from './pixels';
 
 /**
  * Single source of truth for every colour and label in the app.
@@ -6,8 +6,9 @@ import { PixelZone } from './zones';
  * Colours encode four *different* things — keep their palettes visually
  * separate so a colour never means two things at once:
  *
- *   1. Pixel class (interior / edge·…) — the analysis output. Fixed, semantic
- *      palette below. Shown as the map dots and the default PCA colouring.
+ *   1. Pixel class (pure / mixed): the analysis output. Fixed, semantic
+ *      palette below. Shown as the pixel squares on the map and the default
+ *      PCA colouring.
  *   2. Species (crp_lbl) — a per-crop hue from `speciesColor`. Shown as the
  *      polygon outlines (before zones) and an optional PCA colouring.
  *   3. Growth scenario (step 4 clusters) — `CLUSTER_COLORS` in
@@ -27,41 +28,35 @@ export interface ZoneClass {
   color: string;
   /** Compact label for chips, stat tiles, toggles. */
   short: string;
-  /** Full label for the map legend; `d` is the buffer distance in metres. */
-  long: (d: number) => string;
-  /** One-sentence meaning, for tooltips / help. */
+  /** One-sentence meaning, for the legend's tooltips. */
   describe: string;
 }
 
-/** The four pixel classes, in canonical order. The ONLY place they're defined. */
+/** The four pixel classes, in canonical order (index = zone code). The ONLY place they're defined. */
 export const ZONE_CLASSES: ZoneClass[] = [
   {
-    key: 'interior',
+    key: 'pure',
     color: '#34d399',
-    short: 'Interior',
-    long: d => `Interior — ≥ ${d} m inside the field`,
-    describe: 'Core pixels, far enough from any boundary to be a pure single-crop signal.',
+    short: 'Pure',
+    describe: 'At least the purity threshold of the signal comes from the pixel\'s own field.',
   },
   {
-    key: 'edge_other_species',
+    key: 'mixed_other',
     color: '#f87171',
-    short: 'Edge · other species',
-    long: () => 'Edge — other species across the boundary',
-    describe: 'Boundary pixels facing a field of a different crop — the mixed pixels.',
+    short: 'Mixed · other species',
+    describe: 'A field of another crop gives the pixel at least 1 % of its signal.',
   },
   {
-    key: 'edge_same_species',
+    key: 'mixed_same',
     color: '#fbbf24',
-    short: 'Edge · same species',
-    long: () => 'Edge — same species across the boundary',
-    describe: 'Boundary pixels facing a field of the same crop.',
+    short: 'Mixed · same species',
+    describe: 'Mixed with a neighbouring field of the same crop only.',
   },
   {
-    key: 'edge_isolated',
+    key: 'mixed_open',
     color: '#94a3b8',
-    short: 'Edge · isolated',
-    long: () => 'Edge — no neighbouring field',
-    describe: 'Boundary pixels with no field across (road, hedge, open land).',
+    short: 'Mixed · no field',
+    describe: 'Mixed with land outside every loaded field: a road, a hedge, open land.',
   },
 ];
 
@@ -69,7 +64,6 @@ export const ZONE_CLASSES: ZoneClass[] = [
 export const ZONE_COLOR: Record<string, string> = Object.fromEntries(ZONE_CLASSES.map(z => [z.key, z.color]));
 export const zoneColor = (key: string | undefined): string => ZONE_COLOR[key ?? ''] ?? NEUTRAL;
 export const zoneClass = (key: string): ZoneClass | undefined => ZONE_CLASSES.find(z => z.key === key);
-export const zoneShort = (key: string): string => zoneClass(key)?.short ?? key;
 
 // ----- Species -----------------------------------------------------------------
 
@@ -77,7 +71,7 @@ export const zoneShort = (key: string): string => zoneClass(key)?.short ?? key;
  * Per-crop hues — vivid cyan / orange / blue / purple. Chosen to punch through
  * the green / brown / pinkish false-colour field imagery (so no green, yellow
  * or brown of their own) and to stay clear of the pixel-class colours above
- * (no red, which is edge·other). Cyan and orange (a max-contrast pair) sit at
+ * (no red, which is mixed with another species). Cyan and orange (a max-contrast pair) sit at
  * the two slots the two main crops hash to.
  */
 const SPECIES_PALETTE = [
@@ -114,3 +108,11 @@ const CATEGORICAL = [
   '#e879f9', '#60a5fa', '#2dd4bf', '#c084fc',
 ];
 export const categoricalColor = (i: number): string => CATEGORICAL[((i % CATEGORICAL.length) + CATEGORICAL.length) % CATEGORICAL.length];
+
+/** Blend two #rrggbb colours: t = 0 gives `from`, t = 1 gives `to`. */
+export function mixHex(from: string, to: string, t: number): string {
+  const p = (h: string, i: number) => parseInt(h.slice(1 + 2 * i, 3 + 2 * i), 16);
+  const k = Math.max(0, Math.min(1, t));
+  const c = [0, 1, 2].map(i => Math.round(p(from, i) + (p(to, i) - p(from, i)) * k));
+  return '#' + c.map(v => v.toString(16).padStart(2, '0')).join('');
+}

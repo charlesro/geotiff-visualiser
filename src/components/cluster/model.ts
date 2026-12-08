@@ -9,9 +9,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { SpeciesClustering } from '../../lib/species-clusters';
 import { SceneCandidate, SceneClarity } from '../../lib/fetch-series';
-import { GrowingSeasonResult, SeasonPicks, dayIndex, dayIndexToDate } from '../../lib/phenology';
-import { CropCalendarBook } from '../../lib/crop-calendars';
-import { ZoneExtraction } from '../../lib/zones';
+import { dayIndex, dayIndexToDate } from '../../lib/phenology';
 
 /** Scenarios per species for a first run — enough to separate sowing dates and
  *  varieties without splitting a crop into noise. */
@@ -28,20 +26,6 @@ export const MAX_K = 12;
  */
 export const KEEP_TOP_DEFAULT = 4;
 
-/** Share of a species' fields the kept scenarios account for. */
-export const keptCoverage = (sizes: number[], topN: number) => {
-  const total = sizes.reduce((a, b) => a + b, 0);
-  if (total <= 0) return 0;
-  return sizes.filter((_, ci) => ci < topN).reduce((a, b) => a + b, 0) / total;
-};
-
-/**
- * The hole that counts as a gap worth offering to fill, and the fallback
- * half-width when a click has no acquisition on one side. The search itself is
- * bounded by the neighbouring acquisitions, not by this.
- */
-export const SEARCH_RADIUS_DAYS = 20;
-
 /** Cloud ceiling for the gap search — a filter on the tile, not on the fields. */
 export const SEARCH_MAX_CLOUD = 80;
 
@@ -55,10 +39,6 @@ export const PARTIAL_SUPPORT = 0.8;
 /** The year the day axis is anchored to: the first acquisition's. */
 export const baseYearOf = (dates: string[] | undefined) => Number(dates?.[0]?.slice(0, 4)) || 2021;
 
-/** "2021-06-24" -> "06-24" when it sits in `base`, else the full date. */
-export const shortDate = (iso: string, base: number) =>
-  Number(iso.slice(0, 4)) === base ? iso.slice(5) : iso;
-
 /**
  * The scenarios "keep top N" leaves in play. Clusters come out biggest-first, so
  * position IS rank; an empty cluster is a leftover k-means seed describing no
@@ -68,18 +48,12 @@ export const shortDate = (iso: string, base: number) =>
 export const keptScenarios = (sizes: number[], count: number, topN: number) =>
   Array.from({ length: count }, (_, ci) => ci).filter(ci => ci < topN && (sizes[ci] ?? 0) > 0);
 
-/** One scenario's entry in a computed season, or null when there is none yet. */
-export const seasonEntry = (season: GrowingSeasonResult | null, species: string, cluster: number) =>
-  season?.perCluster?.find(p => p.species === species && p.cluster === cluster) ?? null;
-
 /**
  * "Keep top N" is stored as Infinity when nothing is dropped, so the filter can
  * run unconditionally. The coercion lives here because two controls write it —
  * the stepper and the per-row [keep] — and they must agree.
  */
 export const topScenariosValue = (n: number, k: number) => (n >= k ? Infinity : n);
-
-export type ScenarioEntry = NonNullable<GrowingSeasonResult['perCluster']>[number];
 
 /** What the scene picker is showing: the span it searched and the offers in it. */
 export interface PickerState {

@@ -207,9 +207,20 @@ export function renderAnalysisGridPreview(grid: GeoTIFFData, options: RenderingO
  */
 const readLocks = new Map<string, Promise<unknown>>();
 function withReadLock<T>(url: string, fn: () => Promise<T>): Promise<T> {
-  const prev = readLocks.get(url) ?? Promise.resolve();
+  // Keyed like the GeoTIFF cache (geotiff-utils): without the signature, which
+  // can change between two reads of the same file.
+  const key = url.split('?')[0];
+  const prev = readLocks.get(key) ?? Promise.resolve();
   const run = prev.then(fn, fn);
-  readLocks.set(url, run.catch(() => {}));
+  const tail = run.then(
+    () => undefined,
+    () => undefined
+  );
+  readLocks.set(key, tail);
+  // The last read of a file takes its lock away with it.
+  void tail.then(() => {
+    if (readLocks.get(key) === tail) readLocks.delete(key);
+  });
   return run;
 }
 

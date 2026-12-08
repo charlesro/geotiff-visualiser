@@ -30,6 +30,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import proj4 from 'proj4';
+import { PCA as MlPca } from 'ml-pca';
 import { transformSync } from 'esbuild';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -1507,15 +1508,20 @@ console.log('\nH10. the big PCA and its ladder thumbnails are one computation');
     rowsP.push(Array.from({ length: NTP }, (_, t) => w.reduce((m, wi, i) => m + (wi / tot) * curvesP[i][t], 0) + (rnd() - 0.5) * 0.02));
   }
   const flat = Float64Array.from(rowsP.flat());
+  // The reference is ml-pca itself (an SVD of the whole matrix). The PCA app's
+  // embed('pca') is solved from the covariance too, so both are held to it.
   for (const step of [1, 7]) {
-    const mine = linearPca(flat, nP, NTP, step, 4);
-    const ref = embed('pca', { fit: step > 1 ? rowsP.filter((_, i) => i % step === 0) : rowsP, proj: rowsP, components: 4 });
-    const dExp = Math.max(...mine.explained.map((v, i) => Math.abs(v - ref.explained[i])));
-    const rs = [0, 1, 2].map(c => Math.abs(corr(mine.scores.map(s => s[c]), ref.scores.map(s => s[c]))));
-    const dScale = Math.max(...[0, 1, 2].map(c => Math.abs(Math.hypot(...mine.scores.map(s => s[c])) - Math.hypot(...ref.scores.map(s => s[c]))) / Math.hypot(...ref.scores.map(s => s[c]))));
-    ok(`the covariance PCA is ml-pca's PCA${step > 1 ? ', fitted on a subset' : ''}: same variance per axis, same scores up to sign`,
-      dExp < 1e-6 && rs.every(r => r > 0.999999) && dScale < 1e-6,
-      `max explained diff ${dExp.toExponential(1)}, |r| ${rs.map(r => r.toFixed(7)).join(' ')}, scale diff ${dScale.toExponential(1)}`);
+    const fitP = step > 1 ? rowsP.filter((_, i) => i % step === 0) : rowsP;
+    const ml = new MlPca(fitP, { center: true, scale: false });
+    const ref = { explained: ml.getExplainedVariance().slice(0, 4).map(v => v * 100), scores: ml.predict(rowsP, { nComponents: 4 }).to2DArray() };
+    for (const [who, mine] of [['the designer\'s', linearPca(flat, nP, NTP, step, 4)], ['the PCA app\'s', embed('pca', { fit: fitP, proj: rowsP, components: 4 })]]) {
+      const dExp = Math.max(...mine.explained.map((v, i) => Math.abs(v - ref.explained[i])));
+      const rs = [0, 1, 2].map(c => Math.abs(corr(mine.scores.map(s => s[c]), ref.scores.map(s => s[c]))));
+      const dScale = Math.max(...[0, 1, 2].map(c => Math.abs(Math.hypot(...mine.scores.map(s => s[c])) - Math.hypot(...ref.scores.map(s => s[c]))) / Math.hypot(...ref.scores.map(s => s[c]))));
+      ok(`${who} covariance PCA is ml-pca's PCA${step > 1 ? ', fitted on a subset' : ''}: same variance per axis, same scores up to sign`,
+        dExp < 1e-6 && rs.every(r => r > 0.999999) && dScale < 1e-6,
+        `max explained diff ${dExp.toExponential(1)}, |r| ${rs.map(r => r.toFixed(7)).join(' ')}, scale diff ${dScale.toExponential(1)}`);
+    }
   }
 }
 

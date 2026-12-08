@@ -11,7 +11,7 @@ import { fetchSceneMosaic, MosaicTile } from './mosaic';
 import { createRasterLayer, DEFAULT_OPTIONS } from './layer-factory';
 import { getBboxIntersectionArea, Bbox } from './geo';
 import { CancelCheck, throwIfCancelled } from './cancel';
-import { GeoTIFFData, clearTiffCache, evictTiff } from './geotiff-utils';
+import { GeoTIFFData, evictTiff } from './geotiff-utils';
 
 /**
  * Sentinel-2 time-series acquisition for the workflow.
@@ -23,6 +23,13 @@ import { GeoTIFFData, clearTiffCache, evictTiff } from './geotiff-utils';
  */
 
 const SERIES_ASSETS = ['B02', 'B03', 'B04', 'B08'];
+
+/**
+ * Dates downloaded at once. One date reads its four bands in parallel but
+ * waits on each COG's header before its blocks, so a single date leaves most
+ * of the browser's connections idle; a few dates together keep them busy.
+ */
+const DATE_CONCURRENCY = 3;
 
 /** A date gives a clean, all-fields scene when it covers at least this share. */
 const MIN_COVERAGE = 0.98;
@@ -80,7 +87,8 @@ export async function fetchSentinelSeries(
     params.startDate,
     params.endDate,
     params.maxCloudCover,
-    params.token || undefined
+    params.token || undefined,
+    { isCancelled }
   );
   if (allItems.length === 0) {
     throw new Error('No Sentinel-2 scenes match the area, period and cloud-cover limit.');
@@ -117,40 +125,15 @@ export async function fetchSentinelSeries(
     (a, b) => new Date(a.properties.datetime).getTime() - new Date(b.properties.datetime).getTime()
   );
 
-  const seriesId = crypto.randomUUID();
-  const layers: RasterLayer[] = [];
-  const failedDates: string[] = [];
-
-  for (let i = 0; i < picked.length; i++) {
-    throwIfCancelled(isCancelled);
-    const item = picked[i];
-    const date = item.properties.datetime.split('T')[0];
-    const tileCount = tilesOf(item).filter(t => intersectsBbox(t, bbox)).length;
-    onProgress({
-      stage: 'downloading',
-      current: i,
-      total: picked.length,
-      message: `Downloading scene ${i + 1}/${picked.length} (${date}${tileCount > 1 ? `, ${tileCount} tiles` : ''})…`,
-    });
-
-    try {
-      const onWindows = (done: number, total: number) =>
-        onProgress({
-          stage: 'downloading',
-          current: i,
-          total: picked.length,
-          message: `Scene ${i + 1}/${picked.length} (${date}) — 10 m window ${done}/${total}…`,
-        });
-      layers.push(await downloadScene(item, bbox, seriesId, params.token, isCancelled, analysisBboxes, onWindows));
-    } catch (e) {
-      throwIfCancelled(isCancelled);
-      console.error(`Failed to download scene ${date}:`, e);
-      failedDates.push(date);
-    } finally {
-      // Block caches of this date's COGs are useless for the next date.
-      clearTiffCache();
-    }
-  }
+  const { layers, failedDates } = await downloadDates(
+    picked.map(item => ({ item, date: item.properties.datetime.split('T')[0] })),
+    bbox,
+    crypto.randomUUID(),
+    params.token,
+    isCancelled,
+    analysisBboxes,
+    onProgress
+  );
 
   onProgress({ stage: 'downloading', current: picked.length, total: picked.length, message: 'Done' });
 
@@ -227,6 +210,50 @@ function tilesForSelection(item: STACItem, bbox: Bbox): { tiles: STACItem[]; crs
   };
 }
 
+/**
+ * Download dates, DATE_CONCURRENCY at a time, keeping their order. A date that
+ * fails is listed and skipped; a stop ends the whole download.
+ */
+async function downloadDates(
+  dates: { item: STACItem; date: string }[],
+  bbox: Bbox,
+  seriesId: string,
+  token: string | undefined,
+  isCancelled: CancelCheck | undefined,
+  analysisBboxes: Bbox[],
+  onProgress: (p: SeriesProgress) => void
+): Promise<{ layers: RasterLayer[]; failedDates: string[] }> {
+  const total = dates.length;
+  const layers: (RasterLayer | null)[] = new Array(total).fill(null);
+  const failedDates: string[] = [];
+  let next = 0;
+  let done = 0;
+  const say = (detail = '') =>
+    onProgress({ stage: 'downloading', current: done, total, message: `Downloading scenes: ${done} of ${total} done${detail}…` });
+  say();
+  await Promise.all(
+    Array.from({ length: Math.min(DATE_CONCURRENCY, total) }, async () => {
+      for (;;) {
+        const i = next++;
+        if (i >= total) return;
+        throwIfCancelled(isCancelled);
+        const { item, date } = dates[i];
+        try {
+          const onWindows = (w: number, wt: number) => say(` (${date}: 10 m window ${w} of ${wt})`);
+          layers[i] = await downloadScene(item, bbox, seriesId, token, isCancelled, analysisBboxes, onWindows);
+        } catch (e) {
+          throwIfCancelled(isCancelled);
+          console.error(`Failed to download scene ${date}:`, e);
+          failedDates.push(date);
+        }
+        done++;
+        say();
+      }
+    })
+  );
+  return { layers: layers.filter((l): l is RasterLayer => l !== null), failedDates: failedDates.sort() };
+}
+
 async function downloadScene(
   item: STACItem,
   bbox: Bbox,
@@ -254,15 +281,21 @@ async function downloadScene(
   );
 
   const date = item.properties.datetime.split('T')[0];
-  const data = await fetchSceneMosaic(mosaicTiles, bbox, crs, DEFAULT_OPTIONS, isCancelled);
-
-  // When the preview mosaic was downsampled, additionally fetch one
-  // native-10 m grid per polygon cluster — the analysis reads those, so the
-  // interior/edge split stays at 10 m no matter how large the selection is.
-  const previewRes = data.metadata.resolution?.[0] ?? 10;
+  let data: GeoTIFFData;
   let analysisGrids: GeoTIFFData[] | undefined;
-  if (previewRes > 10 && analysisBboxes.length > 0) {
-    analysisGrids = await fetchAnalysisGrids(mosaicTiles, analysisBboxes, crs, isCancelled, onWindows);
+  try {
+    data = await fetchSceneMosaic(mosaicTiles, bbox, crs, DEFAULT_OPTIONS, isCancelled);
+    // When the preview mosaic was downsampled, also fetch one native-10 m grid
+    // per polygon cluster: the analysis reads those, so the pixels stay 10 m
+    // however large the selection is.
+    const previewRes = data.metadata.resolution?.[0] ?? 10;
+    if (previewRes > 10 && analysisBboxes.length > 0) {
+      analysisGrids = await fetchAnalysisGrids(mosaicTiles, analysisBboxes, crs, isCancelled, onWindows);
+    }
+  } finally {
+    // This date's COGs (and their block caches) are never read again; other
+    // dates downloading alongside keep theirs.
+    for (const t of mosaicTiles) for (const url of Object.values(t.bandUrls)) evictTiff(url);
   }
 
   return createRasterLayer({
@@ -387,30 +420,15 @@ export async function downloadSceneCandidates(
   isCancelled?: CancelCheck,
   analysisBboxes: Bbox[] = []
 ): Promise<{ layers: RasterLayer[]; failedDates: string[] }> {
-  const layers: RasterLayer[] = [];
-  const failedDates: string[] = [];
-  for (let i = 0; i < candidates.length; i++) {
-    throwIfCancelled(isCancelled);
-    const { item, date } = candidates[i];
-    try {
-      const onWindows = (done: number, total: number) =>
-        onProgress({
-          stage: 'downloading',
-          current: i,
-          total: candidates.length,
-          message: `Scene ${i + 1}/${candidates.length} (${date}) — 10 m window ${done}/${total}…`,
-        });
-      onProgress({ stage: 'downloading', current: i, total: candidates.length, message: `Downloading ${date}…` });
-      layers.push(await downloadScene(item, bbox, seriesId, token, isCancelled, analysisBboxes, onWindows));
-    } catch (e) {
-      throwIfCancelled(isCancelled);
-      console.error(`Failed to download scene ${date}:`, e);
-      failedDates.push(date);
-    } finally {
-      clearTiffCache();
-    }
-  }
-  return { layers, failedDates };
+  return downloadDates(
+    candidates.map(c => ({ item: c.item, date: c.date })),
+    bbox,
+    seriesId,
+    token,
+    isCancelled,
+    analysisBboxes,
+    onProgress
+  );
 }
 
 // ---------------------------------------------------------------------------

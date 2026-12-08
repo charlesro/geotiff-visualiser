@@ -8,7 +8,7 @@
  * it actually saw, which is read from the Scene Classification band on demand
  * because each read costs a real request.
  */
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { Loader2, X } from 'lucide-react';
 import { SceneCandidate, SceneClarity, PARTIAL_COVERAGE } from '../../lib/fetch-series';
 import { cn } from '../../lib/utils';

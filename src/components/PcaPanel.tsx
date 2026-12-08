@@ -1,4 +1,4 @@
-import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { X, Download, Loader2 } from 'lucide-react';
 import {
   ScatterChart,
@@ -20,10 +20,9 @@ import {
 import { PcaRunResult } from '../lib/pca';
 import { DR_METHODS, DrMethod } from '../lib/projections';
 import { BLOB_METHODS, BlobMethod, clusterBlobs } from '../lib/blob-clustering';
-import { PixelZone } from '../lib/zones';
-import { CLUSTER_COLORS, fieldKeyOf } from '../lib/species-clusters';
-import { mixHexColors } from '../lib/unmix';
-import { ZONE_CLASSES, ZONE_COLOR, zoneColor, speciesColor, categoricalColor, NEUTRAL } from '../lib/legend';
+import { PixelZone, fieldKeyOf } from '../lib/pixels';
+import { CLUSTER_COLORS } from '../lib/species-clusters';
+import { ZONE_CLASSES, ZONE_COLOR, zoneColor, speciesColor, categoricalColor, NEUTRAL, mixHex } from '../lib/legend';
 import { cn } from '../lib/utils';
 
 /**
@@ -35,17 +34,21 @@ import { cn } from '../lib/utils';
 
 const ZONE_CHIPS = ZONE_CLASSES.map(z => ({ key: z.key, label: z.short }));
 
+/** Ends of the purity scale: half the signal from the field, all of it. */
+const PURITY_LOW = '#f87171';
+const PURITY_HIGH = '#34d399';
+
 type SymbolType = 'circle' | 'triangle' | 'square' | 'diamond' | 'star' | 'cross' | 'wye';
 const SYMBOL_TYPES: SymbolType[] = ['circle', 'triangle', 'square', 'diamond', 'star', 'cross', 'wye'];
 
-type Attr = 'zone' | 'species' | 'scenario' | 'field' | 'pair' | 'mixing';
+type Attr = 'zone' | 'species' | 'scenario' | 'field' | 'pair' | 'purity';
 const ATTR_LABEL: Record<Attr, string> = {
   zone: 'pixel class',
   species: 'species',
   scenario: 'scenario',
   field: 'field',
   pair: 'pair',
-  mixing: 'species mix',
+  purity: 'purity',
 };
 
 /** Keep the scatter responsive — evenly sampled above this. */
@@ -129,7 +132,7 @@ interface PcaPanelProps {
   /** Point picked in the scatter, mirrored as a ring on the map. */
   highlightPixelId: string | null;
   onPickPixel: (pixel: PcaPickedPixel | null) => void;
-  /** Edge·other pixels flagged as boundaries (PCA-gap finder) → shown on the map. */
+  /** Pixels mixed with another species flagged as boundaries (PCA-gap finder), shown on the map. */
   onBoundaryPixels?: (pixels: { id: string; lng: number; lat: number }[]) => void;
   /** Pixels lassoed in the scatter → shown on the map. */
   onSelectPixels?: (pixels: { id: string; lng: number; lat: number }[]) => void;
@@ -164,11 +167,11 @@ export default function PcaPanel({
   const [shapeBy, setShapeBy] = useState<Attr | 'none'>('species');
   // Emphasise every point of one field/polygon (others dimmed). null = off.
   const [emphasizedField, setEmphasizedField] = useState<string | null>(null);
-  // Experimental boundary finder: flag edge·other pixels sitting deep in the
-  // gap between the pure-interior blobs in PCA space.
+  // Experimental boundary finder: flag pixels mixed with another species that
+  // sit deep in the gap between the pure blobs in PCA space.
   const [boundaryOn, setBoundaryOn] = useState(false);
   const [boundaryT, setBoundaryT] = useState<number | null>(null); // null = default
-  // Unsupervised: ignore the edge/interior labels — find the pure clusters by
+  // Unsupervised: ignore the pure/mixed labels; find the pure clusters by
   // k-means and score every pixel by how "between" two of them it is.
   const [boundaryUnsup, setBoundaryUnsup] = useState(false);
   const [boundaryK, setBoundaryK] = useState<number | 'auto'>('auto'); // pure-cluster count, or auto
@@ -207,22 +210,16 @@ export default function PcaPanel({
   const lassoPathRef = useRef<{ x: number; y: number }[]>([]);
 
   const hasPairs = useMemo(() => result.rows.some(r => r.properties?.pair_id != null), [result]);
-  const hasMixing = useMemo(() => result.rows.some(r => typeof r.properties?.mix_frac_a === 'number'), [result]);
-  // The two species defining the mix axis (from any unmixed pixel).
-  const mixAxis = useMemo(() => {
-    const r = result.rows.find(r => typeof r.properties?.mix_frac_a === 'number');
-    return r ? { a: String(r.properties.mix_a_species), b: String(r.properties.mix_b_species) } : null;
-  }, [result]);
   const attrOptions = useMemo(() => {
     const opts: Attr[] = ['zone', 'species'];
     if (clusterAssignment) opts.push('scenario');
     opts.push('field');
     if (hasPairs) opts.push('pair');
-    if (hasMixing) opts.push('mixing');
+    opts.push('purity');
     return opts;
-  }, [clusterAssignment, hasPairs, hasMixing]);
-  // Shapes are categorical; the continuous mixing fraction can only colour.
-  const shapeOptions = useMemo(() => attrOptions.filter(a => a !== 'mixing'), [attrOptions]);
+  }, [clusterAssignment, hasPairs]);
+  // Shapes are categorical; the continuous purity can only colour.
+  const shapeOptions = useMemo(() => attrOptions.filter(a => a !== 'purity'), [attrOptions]);
 
   const attrValue = useMemo(
     () =>
@@ -241,8 +238,8 @@ export default function PcaPanel({
             return String(props.NewID ?? row.polygonId ?? 'unknown');
           case 'pair':
             return props.pair_id != null ? String(props.pair_id) : 'no pair';
-          case 'mixing':
-            return ''; // continuous — coloured per point, no categories
+          case 'purity':
+            return ''; // continuous: coloured per point, no categories
         }
       },
     [clusterAssignment]
@@ -260,7 +257,7 @@ export default function PcaPanel({
       .map(([name, count]) => ({ name, count }));
   };
 
-  const colorCats = useMemo(() => (colorBy === 'mixing' ? [] : categoriesOf(colorBy)), [result, colorBy, attrValue]);
+  const colorCats = useMemo(() => (colorBy === 'purity' ? [] : categoriesOf(colorBy)), [result, colorBy, attrValue]);
   const shapeCats = useMemo(
     () => (shapeBy === 'none' ? [] : categoriesOf(shapeBy)),
     [result, shapeBy, attrValue]
@@ -283,7 +280,7 @@ export default function PcaPanel({
   // *pure* pixels — the deeper in the gap, the higher the score — and a
   // threshold keeps only those far enough from every blob (most "in the
   // middle"). Two ways to define "pure" and "candidate":
-  //   supervised   — pure = interior label, candidates = edge·other label.
+  //   supervised:  pure = pure label, candidates = mixed with another species.
   //   unsupervised — pure = the densest pixels (found from the data, no
   //                  labels), candidates = every pixel; the finder never sees
   //                  which pixels are edges.
@@ -295,8 +292,8 @@ export default function PcaPanel({
     let ref: typeof rows;
     let candidates: typeof rows;
     if (!boundaryUnsup) {
-      ref = rows.filter(r => r.zone === 'interior');
-      candidates = rows.filter(r => r.zone === 'edge_other_species');
+      ref = rows.filter(r => r.zone === 'pure');
+      candidates = rows.filter(r => r.zone === 'mixed_other');
     } else {
       // Unsupervised, computed entirely in the *displayed* 2D plane (pcX, pcY)
       // so the blob circles and the flagging are the exact same shape — a pixel
@@ -434,13 +431,13 @@ export default function PcaPanel({
     return set;
   }, [boundaryOn, boundary, dBoundaryT, boundaryDir, dBoundaryDirDist]);
 
-  // Validation: of the flagged pixels, how many are actually labelled edge·other
+  // Validation: of the flagged pixels, how many are actually labelled mixed with another species
   // (the real boundaries). Meaningful in unsupervised mode — the finder didn't
   // use those labels, so this is its precision against ground truth.
   const boundaryEdgeFrac = useMemo(() => {
     if (boundaryIds.size === 0) return null;
     let e = 0;
-    for (const r of result.rows) if (boundaryIds.has(r.pixelId) && r.zone === 'edge_other_species') e++;
+    for (const r of result.rows) if (boundaryIds.has(r.pixelId) && r.zone === 'mixed_other') e++;
     return e / boundaryIds.size;
   }, [boundaryIds, result]);
 
@@ -480,15 +477,10 @@ export default function PcaPanel({
     return displayedRows.map(row => {
       const cv = attrValue(row, colorBy);
       const sv = shapeBy === 'none' ? null : attrValue(row, shapeBy);
-      // Mixing: continuous scale on the own-field fraction; pixels with no
-      // fraction (interior, isolated…) stay muted so the mixed ones stand out.
+      // Purity: continuous scale on the share from the pixel's own field, 50 % to 100 %.
       let color: string;
-      if (colorBy === 'mixing') {
-        const frac = row.properties?.mix_frac_a;
-        color =
-          typeof frac === 'number' && mixAxis
-            ? mixHexColors(speciesColor(mixAxis.b), speciesColor(mixAxis.a), frac)
-            : '#334155';
+      if (colorBy === 'purity') {
+        color = mixHex(PURITY_LOW, PURITY_HIGH, (row.own - 0.5) / 0.5);
       } else {
         color = colorOf(colorBy, cv, colorIdx.get(cv) ?? 0);
       }
@@ -501,7 +493,7 @@ export default function PcaPanel({
         row,
       };
     });
-  }, [displayedRows, pcX, pcY, colorBy, shapeBy, colorCats, shapeCats, attrValue, mixAxis]);
+  }, [displayedRows, pcX, pcY, colorBy, shapeBy, colorCats, shapeCats, attrValue]);
 
   // Coordinates of the flagged boundary pixels among the drawn rows — fed to the
   // lightweight overlay, so threshold changes never touch the main scatter.
@@ -1263,23 +1255,13 @@ export default function PcaPanel({
             </div>
 
             {/* Colour legend */}
-            {colorBy === 'mixing' ? (
+            {colorBy === 'purity' ? (
               <div className="mt-2 text-[11px] text-slate-400">
-                <span className="mr-2 font-medium uppercase tracking-wide text-slate-600">species mix</span>
+                <span className="mr-2 font-medium uppercase tracking-wide text-slate-600">share from its own field</span>
                 <div className="mt-1 flex items-center gap-2">
-                  <span className="text-[10px]">{mixAxis?.b}</span>
-                  <div
-                    className="h-2 flex-1 rounded"
-                    style={{
-                      background: mixAxis
-                        ? `linear-gradient(to right, ${speciesColor(mixAxis.b)}, ${speciesColor(mixAxis.a)})`
-                        : undefined,
-                    }}
-                  />
-                  <span className="text-[10px]">{mixAxis?.a}</span>
-                </div>
-                <div className="mt-0.5 text-[10px] text-slate-600">
-                  edge-other pixels only; interior / isolated / same-species shown muted
+                  <span className="text-[10px]">50 %</span>
+                  <div className="h-2 flex-1 rounded" style={{ background: `linear-gradient(to right, ${PURITY_LOW}, ${PURITY_HIGH})` }} />
+                  <span className="text-[10px]">100 %</span>
                 </div>
               </div>
             ) : (
@@ -1338,12 +1320,7 @@ export default function PcaPanel({
                   <span>
                     {pickedRow.lat.toFixed(5)}, {pickedRow.lng.toFixed(5)}
                   </span>
-                  {typeof pickedRow.properties?.mix_frac_a === 'number' && (
-                    <span className="col-span-2 text-slate-300">
-                      mix: {(pickedRow.properties.mix_frac_a * 100).toFixed(0)}% {pickedRow.properties.mix_a_species} ·{' '}
-                      {((1 - pickedRow.properties.mix_frac_a) * 100).toFixed(0)}% {pickedRow.properties.mix_b_species}
-                    </span>
-                  )}
+                  <span className="col-span-2 text-slate-300">from its own field: {(pickedRow.own * 100).toFixed(1)} %</span>
                   <span className="col-span-2">
                     scores: {pickedRow.scores.map((s, i) => `PC${i + 1} ${s.toFixed(3)}`).join(' · ')}
                   </span>
