@@ -2,8 +2,9 @@
  * The figures and the worked example of the documentation page, computed by
  * the designer's own engine.
  *
- *   node scripts/docs-figures.mjs           rewrites the generated parts of pixel-grid-docs.html
- *   node scripts/docs-figures.mjs --check   says whether the page carries them, and changes nothing
+ *   node scripts/docs-figures.mjs           rewrites the generated parts of pixel-grid-docs.html,
+ *                                           and the worked examples of the quick guide, pixel-grid-guide.html
+ *   node scripts/docs-figures.mjs --check   says whether the pages carry them, and changes nothing
  *
  * Each part stands between <!-- gen:NAME --> and <!-- /gen:NAME --> on the
  * page. The engine suite builds the same parts and fails when the page does
@@ -23,6 +24,7 @@ import proj4 from 'proj4';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PAGE = path.join(ROOT, 'pixel-grid-docs.html');
+const GUIDE = path.join(ROOT, 'pixel-grid-guide.html');
 
 const need = (cond, what) => { if (!cond) throw new Error(`docs-figures: no longer true, ${what}`); };
 /** A coordinate, to the tenth of a unit. */
@@ -1034,6 +1036,25 @@ export function sameParts(a, b) {
   return true;
 }
 
+/**
+ * The parts the quick guide carries: the four worked examples, in full ("keep the extensive development
+ * of the examples", 2026-12-07). As the documentation has them, less the two places where they send the
+ * reader to a drawing that only the documentation has.
+ */
+export const GUIDE_PARTS = ['exFile', 'exFit', 'example', 'exReps'];
+export function guideParts(parts) {
+  const cut = [
+    ['exFit', ': the drawing under <a href="#suggest">Suggest a design</a> shows the trials four of them ask for.', '.'],
+    ['example', ' (see the figure under <a href="#hold">Pixels that hold</a>)', ''],
+  ];
+  const out = Object.fromEntries(GUIDE_PARTS.map(k => [k, parts[k]]));
+  for (const [k, from, to] of cut) {
+    need(typeof out[k] === 'string' && out[k].split(from).length === 2, `the ${k} example sends the reader to a drawing with "${from}"`);
+    out[k] = out[k].replace(from, to);
+  }
+  return out;
+}
+
 /** The generated parts a page carries, by name. */
 export function readParts(html) {
   const out = {};
@@ -1068,12 +1089,17 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   }
   const parts = await docsParts(rel => import(path.join(BUILD, rel.replace(/\.ts$/, '.mjs'))));
   const html = fs.readFileSync(PAGE, 'utf8'), next = applyParts(html, parts);
+  const guide = fs.readFileSync(GUIDE, 'utf8'), forGuide = guideParts(parts), nextGuide = applyParts(guide, forGuide);
   if (process.argv.includes('--check')) {
     // As the suite compares them (sameParts), so that the two cannot disagree.
     const onPage = readParts(html), stale = Object.keys(parts).filter(k => !sameParts(onPage[k], parts[k]));
+    const inGuide = readParts(guide), staleGuide = GUIDE_PARTS.filter(k => !sameParts(inGuide[k], forGuide[k]));
     console.log(stale.length ? `pixel-grid-docs.html is out of date (${stale.join(', ')}): run node scripts/docs-figures.mjs` : 'pixel-grid-docs.html carries every figure and every example as the engine gives them');
-    process.exit(stale.length ? 1 : 0);
+    console.log(staleGuide.length ? `pixel-grid-guide.html is out of date (${staleGuide.join(', ')}): run node scripts/docs-figures.mjs` : 'pixel-grid-guide.html carries the four examples as the engine gives them');
+    process.exit(stale.length || staleGuide.length ? 1 : 0);
   }
   fs.writeFileSync(PAGE, next);
+  fs.writeFileSync(GUIDE, nextGuide);
   console.log(`${Object.keys(parts).length} parts written to pixel-grid-docs.html: ${Object.keys(parts).join(', ')}`);
+  console.log(`${GUIDE_PARTS.length} written to pixel-grid-guide.html: ${GUIDE_PARTS.join(', ')}`);
 }

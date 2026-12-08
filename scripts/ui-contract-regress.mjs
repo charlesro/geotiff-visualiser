@@ -1890,19 +1890,26 @@ console.log('\nU-docs. the panel explains nothing, and a documentation page says
       const gids = [...guide.matchAll(/ id="([^"]+)"/g)].map(m => m[1]);
       const sizes = JSON.parse(read('docs-img/shots.json'));
       const imgs = [...guide.matchAll(/<img src="\.\/docs-img\/([a-z-]+)\.svg"[^>]* width="(\d+)" height="(\d+)"/g)];
-      const prose = guide.replace(/<style[\s\S]*?<\/style>/g, '').replace(/<!--[\s\S]*?-->/g, '');
-      check('a quick guide with no script, published with the designer, linking back to it and to the full documentation',
+      // The worked examples are the documentation's (held by the engine suite); the rest is the guide's own text.
+      const prose = guide.replace(/<style[\s\S]*?<\/style>/g, '').replace(/<section id="examples">[\s\S]*?<\/section>/, '').replace(/<!--[\s\S]*?-->/g, '');
+      // "remove the full documentation link" (2026-12-07): the guide stands alone.
+      check('a quick guide with no script, published with the designer, linking back to it and not to the full documentation',
         !/<script/.test(guide) && !/\son[a-z]+=/.test(guide) && !/<link /.test(guide) && /<title>Pixel Grid Designer: quick guide<\/title>/.test(guide)
         && (vite.match(/pixelGridGuide: path\.resolve\(__dirname, 'pixel-grid-guide\.html'\)/g) || []).length === 2
-        && /href="\.\/pixel-grid\.html"/.test(guide) && /href="\.\/pixel-grid-docs\.html"/.test(guide)
+        && /href="\.\/pixel-grid\.html"/.test(guide) && !/pixel-grid-docs\.html"/.test(guide)
         && new Set(gids).size === gids.length && [...guide.matchAll(/href="#([^"]+)"/g)].every(m => gids.includes(m[1])));
       check('it shows the panel: a picture in every section but the examples, the documentation\'s own at their sizes',
         [...guide.matchAll(/<section id="([^"]+)">([\s\S]*?)<\/section>/g)].every(m => m[1] === 'examples' || /<figure class="shot"/.test(m[2]))
         && imgs.length >= 14 && imgs.length === (guide.match(/<img /g) || []).length
         && imgs.every(m => sizes[m[1]] && sizes[m[1]].w === +m[2] && sizes[m[1]].h === +m[3] && fs.existsSync(path.resolve(ROOT, 'docs-img', `${m[1]}.svg`))));
-      check('and no theory: no formula, no source, no drawing of the model, no em dash; the four examples linked',
-        !/<sub>|<figure class="fig"|class="ref"|√|2\.146|FWHM|\u2014/.test(prose)
-        && ['file', 'fit', 'varieties', 'reps'].every(id => guide.includes(`href="./pixel-grid.html?example=${id}"`)));
+      check('and no theory: no formula, no source, no drawing of the model, no em dash',
+        !/<sub>|<figure class="fig"|class="ref"|√|2\.146|FWHM|\u2014/.test(prose) && !/\u2014/.test(guide));
+      // "keep the extensive development of the examples" (2026-12-07): the four, in full, each with its link.
+      check('the four worked examples in full, each listed in the contents with its "Open this example" link',
+        ['file', 'fit', 'varieties', 'reps'].every(id => new RegExp(`<h3 id="ex-${id}">[^\\n]*</h3>\\s*<p><a class="example" href="\\./pixel-grid\\.html\\?example=${id}" target="_blank" rel="noopener noreferrer">Open this example</a></p>`).test(guide)
+          && guide.includes(`<a class="item sub" href="#ex-${id}">`))
+        && ['exFile', 'exFit', 'example', 'exReps'].every(n => new RegExp(`<!-- gen:${n} -->[\\s\\S]{500,}<!-- /gen:${n} -->`).test(guide))
+        && (guide.match(/\?example=/g) || []).length === 4);
     }
     check('the pictures are taken by a script of the project, from the designer as it is built',
       /execFileSync\('npx', \['vite', 'build'/.test(read('scripts/docs-screenshots.mjs')) && /ctx\.route\(u => !u\.href\.startsWith\(origin\), r => r\.abort\(\)\)/.test(read('scripts/docs-screenshots.mjs'))

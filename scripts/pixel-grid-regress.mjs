@@ -4402,6 +4402,18 @@ console.log('\nH30. the ladder\'s rows are satellites');
       && !sameParts('<td>90.1 %</td>', '<td>90.2 %</td>') && !sameParts('<text x="3">0.17</text>', '<text x="3">0.27</text>') && !sameParts('<rect x="12.3"/>', '<rect x="12.5"/>'));
     ok(`every figure and the worked example of the documentation are the engine's own${why ? `: ${why}` : stale.length ? `: run node scripts/docs-figures.mjs (${stale.join(', ')})` : ''}`,
       !!built && stale.length === 0 && Object.keys(onPage).length === Object.keys(built).length && Object.keys(built).length >= 8);
+    // The quick guide carries the four worked examples in full (2026-12-07: "keep the extensive development of
+    // the examples"), less the two references to drawings only the documentation has (guideParts).
+    {
+      const { GUIDE_PARTS, guideParts } = await import(path.join(ROOT, 'scripts/docs-figures.mjs'));
+      const inGuide = readParts(fs.readFileSync(path.resolve(ROOT, 'pixel-grid-guide.html'), 'utf8'));
+      let forGuide = null;
+      try { forGuide = built && guideParts(built); } catch (err) { why = why || String(err.message || err); }
+      const staleGuide = forGuide ? GUIDE_PARTS.filter(k => !sameParts(inGuide[k], forGuide[k])) : GUIDE_PARTS;
+      ok(`and the quick guide's four examples are the same, to the word${why ? `: ${why}` : staleGuide.length ? `: run node scripts/docs-figures.mjs (${staleGuide.join(', ')})` : ''}`,
+        !!forGuide && staleGuide.length === 0 && Object.keys(inGuide).join() === GUIDE_PARTS.join()
+        && GUIDE_PARTS.every(k => !/href="#(hold|suggest)"/.test(forGuide[k])));
+    }
     ok('and each of them is a drawing with its caption, with no script in it',
       !!built && Object.entries(built).filter(([k]) => !/^(ex|shots)/.test(k)).every(([, h]) => /^<figure class="fig"/.test(h) && /<svg viewBox=/.test(h) && /<figcaption>[^<]/.test(h)) && Object.values(built).every(h => !/<script|\u2014/.test(h)));
     // "every menu every concept should be illustrated [...] illustrate a lot" (2026-11-22): the drawings of the ideas, the worked examples, and the pictures of the menus.
